@@ -1,8 +1,7 @@
-.env
-.env.*
 !.env.example
 node_modules/
 dist/
 coverage/
 __pycache__/
 .venv/
+config.bat
