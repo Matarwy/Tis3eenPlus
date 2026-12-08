@@ -35,3 +35,7 @@ The local PostgreSQL database, username, and password are all `tis3een`. Compose
 3. Read the updated score with `GET /api/v1/matches/{match_id}/score` and show it in the frontend.
 
 The course's [Live Score API Reference](API_REFERENCE.md) defines the nine endpoints and their request and response formats. Keep those formats compatible with the course simulator and watcher. The backend and frontend are pending implementation.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for branches and reviews. Track delivery in the [Course Submission milestone](https://github.com/Matarwy/Tis3eenPlus/milestone/1).
