@@ -1,7 +1,22 @@
+.env
+.env.*
 !.env.example
 node_modules/
 dist/
 coverage/
 __pycache__/
 .venv/
+
+# Local configuration
+.vscode/
+.idea/
+.vs/
+*.code-workspace
 config.bat
+
+# Temporary files
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
