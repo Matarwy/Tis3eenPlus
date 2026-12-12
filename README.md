@@ -32,6 +32,26 @@ docker compose ps
 
 The local PostgreSQL database, username, and password are all `tis3een`. Compose binds the published ports to loopback for local development. Kafka initializes the `match_updates` topic with 12 partitions. Use `docker compose down` to stop the environment and keep the data volumes.
 
+## Verify the local Kafka topic
+
+Run from the repository root:
+
+```sh
+docker compose up -d --wait kafka
+docker compose run --rm kafka-init
+docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server kafka:19092 \
+  --describe --topic match_updates
+```
+
+The topic description should show `PartitionCount: 12` and
+`ReplicationFactor: 1`. The initializer can be run again because it creates
+the topic with `--if-not-exists`.
+
+For a local produce/consume check, publish an event with the match ID as
+the Kafka record key. Use a separate test consumer group and print the
+record key to verify that both the key and the JSON payload arrive.
+
 ## Backend development
 
 Use Go 1.27.3 or later. Docker and Docker Compose are required to run the
