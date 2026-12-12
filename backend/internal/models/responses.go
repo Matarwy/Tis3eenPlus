@@ -50,3 +50,20 @@ type TimelineEvent struct {
 	Reason  string    `json:"reason,omitempty"`
 	TS      string    `json:"ts"`
 }
+
+type HealthResponse struct {
+	Status string `json:"status"`
+	Time   string `json:"time"`
+}
+
+type StatsResponse struct {
+	EventsReceived  int64   `json:"events_received"`
+	EventsApplied   int64   `json:"events_applied"`
+	EventsDuplicate int64   `json:"events_duplicate"`
+	EventsStale     int64   `json:"events_stale"`
+	EventsRejected  int64   `json:"events_rejected"`
+	EventsPerSec    float64 `json:"events_per_sec"`
+	Requests        int64   `json:"requests"`
+	Matches         int64   `json:"matches"`
+	UptimeSec       float64 `json:"uptime_sec"`
+}
