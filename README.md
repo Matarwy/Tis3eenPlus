@@ -7,7 +7,11 @@ Tis3een+ is a live football scores project. A simulator sends match events to th
 | Path | Purpose |
 | --- | --- |
 | `frontend/` | Match list, live scores, and match details |
-| `backend/` | HTTP API and Kafka consumer |
+| `backend/cmd/api/` | HTTP API entry point |
+| `backend/cmd/consumer/` | Kafka consumer entry point |
+| `backend/internal/config/` | Environment configuration for both entry points |
+| `backend/internal/handlers/` | API v1 route registration |
+| `backend/internal/models/` | Shared match, event, and API response types |
 | `scripts/` | Course simulator, watcher, and reference server once available |
 | `compose.yaml` | Local Kafka, Redis, and PostgreSQL |
 
@@ -28,10 +32,57 @@ docker compose ps
 
 The local PostgreSQL database, username, and password are all `tis3een`. Compose binds the published ports to loopback for local development. Kafka initializes the `match_updates` topic with 12 partitions. Use `docker compose down` to stop the environment and keep the data volumes.
 
+## Backend development
+
+Use Go 1.27.3 or later. Docker and Docker Compose are required to run the
+local Kafka, Redis, and PostgreSQL services. The API and consumer entry
+points can be built and tested without those services.
+
+From the repository root:
+
+```sh
+cd backend
+go build ./cmd/api ./cmd/consumer
+go test ./...
+```
+
+Both entry points read configuration from the environment. An unset or
+empty variable uses the development default.
+
+| Variable | Local default |
+| --- | --- |
+| `HTTP_ADDR` | `:8000` |
+| `KAFKA_BROKER` | `localhost:9092` |
+| `REDIS_ADDR` | `localhost:6379` |
+| `POSTGRES_DSN` | `postgres://tis3een:tis3een@localhost:5432/tis3een?sslmode=disable` |
+
+From `backend/`, start the API:
+
+```sh
+go run ./cmd/api
+```
+
+In another terminal, check route registration:
+
+```sh
+curl -i http://localhost:8000/api/v1/health
+```
+
+All nine API v1 routes are registered and currently return a placeholder
+`503` JSON response with code `UNAVAILABLE`.
+
+From `backend/`, run the consumer entry point:
+
+```sh
+go run ./cmd/consumer
+```
+
+The consumer currently logs the configured Kafka broker and exits.
+
 ## First milestone
 
 1. Create a match with `POST /api/v1/matches`.
 2. Publish a goal with `POST /api/v1/events` and let the consumer apply it.
 3. Read the updated score with `GET /api/v1/matches/{match_id}/score` and show it in the frontend.
 
-The course's [Live Score API Reference](API_REFERENCE.md) defines the nine endpoints and their request and response formats. Keep those formats compatible with the course simulator and watcher. The backend and frontend are pending implementation.
+The course's [Live Score API Reference](API_REFERENCE.md) defines the nine endpoints and their request and response formats. Keep those formats compatible with the course simulator and watcher.
