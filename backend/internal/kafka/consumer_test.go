@@ -82,3 +82,49 @@ func TestConsumeOne(t *testing.T) {
 		}
 	})
 }
+
+func TestRun(t *testing.T) {
+	t.Run("stops on processing failure", func(t *testing.T) {
+		reader := &recordingReader{
+			message: kafkago.Message{
+				Value: []byte(`{"match_id":1001,"type":"SCORE_UPDATE","score":"3-1","minute":78,"seq":52}`),
+			},
+		}
+		wantErr := errors.New("processing failed")
+		processor := eventProcessorFunc(func(_ context.Context, _ models.Event) error {
+			reader.calls = append(reader.calls, "process")
+			if !slices.Equal(reader.calls, []string{"fetch", "process"}) {
+				t.Fatalf("unexpected calls before processing: %v", reader.calls)
+			}
+			return wantErr
+		})
+
+		err := Run(context.Background(), reader, processor)
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("expected the processing error, got %v", err)
+		}
+
+		wantCalls := []string{"fetch", "process"}
+		if !slices.Equal(reader.calls, wantCalls) {
+			t.Fatalf("calls = %v, want %v", reader.calls, wantCalls)
+		}
+	})
+
+	t.Run("canceled context prevents first fetch", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		reader := &recordingReader{}
+		processor := eventProcessorFunc(func(context.Context, models.Event) error {
+			t.Fatal("processor called with an already canceled context")
+			return nil
+		})
+
+		err := Run(ctx, reader, processor)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context.Canceled, got %v", err)
+		}
+		if len(reader.calls) != 0 {
+			t.Fatalf("expected no reader calls, got %v", reader.calls)
+		}
+	})
+}

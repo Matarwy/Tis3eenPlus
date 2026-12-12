@@ -30,3 +30,15 @@ func consumeOne(ctx context.Context, reader messageReader, processor EventProces
 
 	return nil
 }
+
+func Run(ctx context.Context, reader messageReader, processor EventProcessor) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		if err := consumeOne(ctx, reader, processor); err != nil {
+			return err
+		}
+	}
+}
