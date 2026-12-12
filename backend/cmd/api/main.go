@@ -6,11 +6,13 @@ import (
 	"time"
 
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/config"
+	"github.com/Matarwy/Tis3eenPlus/backend/internal/handlers"
 )
 
 func main() {
 	cfg := config.Load()
 	mux := http.NewServeMux()
+	handlers.RegisterRoutes(mux)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
