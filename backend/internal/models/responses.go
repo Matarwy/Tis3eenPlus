@@ -27,3 +27,26 @@ type BatchEventError struct {
 	Index int    `json:"index"`
 	Code  string `json:"code"`
 }
+
+type ErrorResponse struct {
+	Status  string `json:"status"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type MatchTimelineResponse struct {
+	MatchID int64           `json:"match_id"`
+	Events  []TimelineEvent `json:"events"`
+}
+
+type TimelineEvent struct {
+	EventID string    `json:"event_id"`
+	Seq     int64     `json:"seq"`
+	Type    EventType `json:"type"`
+	Minute  int       `json:"minute"`
+	Score   string    `json:"score"`
+	Team    string    `json:"team,omitempty"`
+	Player  string    `json:"player,omitempty"`
+	Reason  string    `json:"reason,omitempty"`
+	TS      string    `json:"ts"`
+}
