@@ -30,7 +30,29 @@ docker compose ps
 | Redis | `localhost:6379` | `redis:6379` |
 | PostgreSQL | `localhost:5432` | `postgres:5432` |
 
-The local PostgreSQL database, username, and password are all `tis3een`. Compose binds the published ports to loopback for local development. Kafka initializes the `match_updates` topic with 12 partitions. Use `docker compose down` to stop the environment and keep the data volumes.
+The local PostgreSQL database, username, and password are all `tis3een`. Redis has no password. Compose binds the published ports to loopback for local development. Kafka topic auto-creation is disabled; the `kafka-init` service creates the `match_updates` topic with 12 partitions and then exits.
+
+After `docker compose up -d --wait`, `docker compose ps -a` should show `kafka`, `redis` and `postgres` as `healthy` and `kafka-init` as `Exited (0)`. The `kafka-init` exit is expected.
+
+### Inspect the environment
+
+```sh
+docker compose ps -a        # status and health of every service
+docker compose logs -f kafka   # follow logs (also: redis, postgres)
+docker compose exec postgres psql -U tis3een -d tis3een
+docker compose exec redis redis-cli
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --list
+docker volume ls            # data volumes
+```
+
+### Stop and reset
+
+```sh
+docker compose down         # stop and remove containers, keep data
+docker compose down -v      # stop and DELETE all data (fresh start)
+```
+
+Data persists in the named volumes `tis3eenplus_kafka-data`, `tis3eenplus_redis-data` and `tis3eenplus_postgres-data`. They survive `docker compose down` and are removed only by `down -v`.
 
 ## Verify the local Kafka topic
 
