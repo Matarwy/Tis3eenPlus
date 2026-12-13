@@ -1,0 +1,59 @@
+﻿@import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@700&display=swap');
+
+:root {
+  --pitch: #0b1f33;
+  --chalk: #eef1f4;
+  --card: #ffffff;
+  --ink: #111827;
+  --muted: #6b7280;
+  --live: #e11d48;
+  --break: #b45309;
+  font-family: Barlow, system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--chalk); color: var(--ink); }
+
+.topbar {
+  background: var(--pitch);
+  color: #fff;
+  padding: 16px;
+  text-align: center;
+  font: 700 2rem 'Barlow Condensed', sans-serif;
+}
+
+.page { max-width: 640px; margin: 0 auto; padding: 16px; }
+
+.card {
+  background: var(--card);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 8px;
+  text-align: center;
+}
+
+.teams {
+  display: grid;
+  grid-template-columns: 1fr 80px 1fr;
+  align-items: center;
+  text-align: left;
+  font-weight: 600;
+}
+
+.home { text-align: right; }
+.score { text-align: center; font: 700 1.8rem 'Barlow Condensed', sans-serif; }
+
+.status { font-size: 0.85rem; color: var(--muted); }
+.status-live { color: var(--live); font-weight: 600; }
+.status-half_time { color: var(--break); font-weight: 600; }
+
+.status-live::before {
+    content: '● ';
+    animation: blink 1s infinite alternate;
+}
+
+@keyframes blink {
+    to {
+        opacity: 0.2;
+    }
+}
