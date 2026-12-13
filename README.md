@@ -104,6 +104,21 @@ From `backend/`, start the API:
 go run ./cmd/api
 ```
 
+In another terminal, check route registration:
+
+```sh
+curl -i http://localhost:8000/api/v1/health
+```
+
+All nine API v1 routes are registered and currently return a placeholder
+`503` JSON response with code `UNAVAILABLE`.
+
+From `backend/`, run the consumer entry point:
+
+```sh
+go run ./cmd/consumer
+```
+
 The consumer reads from `match_updates` using the `score-consumer` group.
 Press `Ctrl+C` to stop it and close the Kafka reader. The current entry
 point uses a placeholder processor that returns an error when it receives
@@ -120,23 +135,6 @@ KAFKA_TEST_BROKER=localhost:9092 \
 
 The test uses a temporary topic and a separate consumer group. It queries
 Kafka for the committed offset after successful processing.
-
-In another terminal, check route registration:
-
-```sh
-curl -i http://localhost:8000/api/v1/health
-```
-
-All nine API v1 routes are registered and currently return a placeholder
-`503` JSON response with code `UNAVAILABLE`.
-
-From `backend/`, run the consumer entry point:
-
-```sh
-go run ./cmd/consumer
-```
-
-The consumer currently logs the configured Kafka broker and exits.
 
 ## First milestone
 
