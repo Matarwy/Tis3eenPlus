@@ -82,6 +82,23 @@ From `backend/`, start the API:
 go run ./cmd/api
 ```
 
+The consumer reads from `match_updates` using the `score-consumer` group.
+Press `Ctrl+C` to stop it and close the Kafka reader. The current entry
+point uses a placeholder processor that returns an error when it receives
+an event, leaving that record's offset uncommitted.
+
+To verify offset commits with a test processor against local Kafka,
+run this command from `backend/` with the Compose broker running:
+
+```sh
+KAFKA_TEST_BROKER=localhost:9092 \
+  go test -mod=readonly ./internal/kafka \
+  -run '^TestConsumeOneCommitsOffsetToKafka$' -count=1 -v
+```
+
+The test uses a temporary topic and a separate consumer group. It queries
+Kafka for the committed offset after successful processing.
+
 In another terminal, check route registration:
 
 ```sh
