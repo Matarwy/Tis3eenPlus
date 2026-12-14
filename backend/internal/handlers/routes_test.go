@@ -17,9 +17,10 @@ import (
 
 // fakeMatchReader simulates the PostgreSQL repository.
 type fakeMatchReader struct {
-	match     models.MatchView
-	err       error
-	callCount int
+	match        models.MatchView
+	err          error
+	callCount    int
+	beforeReturn func(context.Context, int64)
 }
 
 func (f *fakeMatchReader) GetMatch(
@@ -27,6 +28,11 @@ func (f *fakeMatchReader) GetMatch(
 	matchID int64,
 ) (models.MatchView, error) {
 	f.callCount++
+
+	if f.beforeReturn != nil {
+		f.beforeReturn(ctx, matchID)
+	}
+
 	return f.match, f.err
 }
 
@@ -152,7 +158,8 @@ func TestGetMatchScoreCacheMiss(t *testing.T) {
 		"score":      "2-1",
 		"minute":     "78",
 		"status":     "LIVE",
-		"last_seq":   "17",
+		"last_seq":   "0",
+		"status_seq": "0",
 		"yh":         "2",
 		"rh":         "1",
 		"ya":         "3",
@@ -171,6 +178,60 @@ func TestGetMatchScoreCacheMiss(t *testing.T) {
 		}
 	}
 }
+
+func TestGetMatchScorePreservesUpdateDuringCacheMiss(t *testing.T) {
+	_, redisClient := createTestRedis(t)
+	const key = "match:1001"
+
+	repo := &fakeMatchReader{
+		match: models.MatchView{
+			ScoreView: models.ScoreView{
+				MatchID:  1001,
+				HomeTeam: "Barcelona",
+				AwayTeam: "Real Madrid",
+				Score:    "1-1",
+				Minute:   70,
+				Status:   models.StatusLive,
+			},
+			LastSeq: 12,
+		},
+		beforeReturn: func(ctx context.Context, _ int64) {
+			if err := redisClient.HSet(ctx, key,
+				"home_team", "Barcelona",
+				"away_team", "Real Madrid",
+				"score", "2-1",
+				"minute", "78",
+				"status", "LIVE",
+				"last_seq", "12",
+			).Err(); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+
+	recorder := sendScoreRequest(getMatchScore(repo, redisClient))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+
+	var score models.ScoreView
+	if err := json.Unmarshal(recorder.Body.Bytes(), &score); err != nil {
+		t.Fatal(err)
+	}
+	if score.Score != "2-1" || score.Minute != 78 {
+		t.Fatalf("expected the newer Redis score, got %+v", score)
+	}
+
+	cached, err := redisClient.HGetAll(t.Context(), key).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cached["score"] != "2-1" || cached["minute"] != "78" ||
+		cached["last_seq"] != "12" {
+		t.Fatalf("old snapshot changed Redis state: %v", cached)
+	}
+}
+
 func TestGetMatchScoreNotFound(t *testing.T) {
 	_, redisClient := createTestRedis(t)
 

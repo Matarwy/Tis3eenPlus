@@ -3,6 +3,7 @@ package redis
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
 	goredis "github.com/redis/go-redis/v9"
@@ -14,7 +15,11 @@ if redis.call("EXISTS", key) == 1 then
     return 0
 end
 
-redis.call("HSET", key, unpack(ARGV))
+redis.call("HSET", key, unpack(ARGV, 2))
+if tonumber(ARGV[1]) > 0 then
+    redis.call("EXPIRE", key, ARGV[1])
+end
+
 return 1
 `)
 
@@ -23,8 +28,14 @@ func InitializeMatchIfMissing(
 	client *goredis.Client,
 	match models.MatchView,
 ) (bool, error) {
+	var ttlSeconds int64
+	if match.Status == models.StatusFinished {
+		ttlSeconds = int64(24 * time.Hour / time.Second)
+	}
+
 	created, err := initializeMatchScript.Run(ctx, client,
 		[]string{MatchKey(match.MatchID)},
+		ttlSeconds,
 		"home_team", match.HomeTeam,
 		"away_team", match.AwayTeam,
 		"start_time", match.StartTime,
