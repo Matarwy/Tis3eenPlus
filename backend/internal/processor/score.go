@@ -7,6 +7,8 @@ import (
 
 	matchredis "github.com/Matarwy/Tis3eenPlus/backend/internal/redis"
 	goredis "github.com/redis/go-redis/v9"
+
+	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
 )
 
 const sequenceComparisonLua = `
@@ -16,25 +18,35 @@ local function isNewerSequence(incoming, last)
 end
 `
 
-var updateScoreScript = goredis.NewScript(sequenceComparisonLua + `
+var updateMatchStateScript = goredis.NewScript(sequenceComparisonLua + `
 local key = KEYS[1]
 if redis.call("EXISTS", key) == 0 then
     return -1
 end
 
-local last = redis.call("HGET", key, "last_seq") or "0"
 local incoming = ARGV[1]
+local applied = 0
 
--- Compare canonical non-negative decimal strings without losing int64 precision.
-if not isNewerSequence(incoming, last) then
-    return 0
+if ARGV[5] == "1" then
+    local last = redis.call("HGET", key, "last_seq") or "0"
+    if isNewerSequence(incoming, last) then
+        redis.call("HSET", key,
+            "score", ARGV[2],
+            "minute", ARGV[3],
+            "last_seq", incoming)
+        applied = 1
+    end
 end
 
-redis.call("HSET", key,
-    "score", ARGV[2],
-    "minute", ARGV[3],
-    "last_seq", incoming)
-return 1
+if ARGV[4] ~= "" then
+    local last = redis.call("HGET", key, "status_seq") or "0"
+    if isNewerSequence(incoming, last) then
+        redis.call("HSET", key, "status", ARGV[4], "status_seq", incoming)
+        applied = 1
+    end
+end
+
+return applied
 `)
 
 func updateScore(
@@ -45,16 +57,29 @@ func updateScore(
 	score string,
 	minute int,
 ) (bool, error) {
+	return updateMatchState(ctx, client, matchID, seq, score, minute, "", "1")
+}
+
+func updateMatchState(
+	ctx context.Context,
+	client *goredis.Client,
+	matchID int64,
+	seq int64,
+	score string,
+	minute int,
+	status models.MatchStatus,
+	writeScore string,
+) (bool, error) {
 	if seq < 1 {
-		return false, fmt.Errorf("score update sequence must be positive: %d", seq)
+		return false, fmt.Errorf("match update sequence must be positive: %d", seq)
 	}
 
-	result, err := updateScoreScript.Run(ctx, client,
+	result, err := updateMatchStateScript.Run(ctx, client,
 		[]string{matchredis.MatchKey(matchID)},
-		strconv.FormatInt(seq, 10), score, minute,
+		strconv.FormatInt(seq, 10), score, minute, string(status), writeScore,
 	).Int()
 	if err != nil {
-		return false, fmt.Errorf("update score for match %d: %w", matchID, err)
+		return false, fmt.Errorf("update Redis state for match %d: %w", matchID, err)
 	}
 	if result == -1 {
 		return false, fmt.Errorf("match %d has no Redis state", matchID)

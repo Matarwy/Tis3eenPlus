@@ -69,4 +69,29 @@ func TestUpdateStatusUsesIndependentSequence(t *testing.T) {
 	if !maps.Equal(got, want) {
 		t.Fatalf("match state = %v, want %v", got, want)
 	}
+	// Move the score sequence ahead without changing the status sequence.
+	applied, err = updateScore(ctx, client, matchID, 14, "2-1", 45)
+	if err != nil || !applied {
+		t.Fatalf("score seq 14: applied = %v, err = %v", applied, err)
+	}
+
+	// Sequence 13 is stale for the score and fresh for the status.
+	applied, err = updateMatchState(
+		ctx, client, matchID, 13, "1-1", 44, models.StatusLive, "1",
+	)
+	if err != nil || !applied {
+		t.Fatalf("combined seq 13: applied = %v, err = %v", applied, err)
+	}
+
+	got, err = client.HGetAll(ctx, key).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want["last_seq"] = "14"
+	want["status"] = string(models.StatusLive)
+	want["status_seq"] = "13"
+
+	if !maps.Equal(got, want) {
+		t.Fatalf("match state after combined update = %v, want %v", got, want)
+	}
 }
