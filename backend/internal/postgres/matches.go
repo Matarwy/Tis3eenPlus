@@ -16,6 +16,7 @@ import (
 var (
 	ErrMatchAlreadyExists = errors.New("match already exists")
 	ErrMatchNotFound      = errors.New("match not found")
+	ErrInvalidSequence    = errors.New("event sequence must be greater than last sequence")
 )
 
 type MatchRepository struct {
@@ -168,4 +169,69 @@ func (r *MatchRepository) ListMatches(
 	}
 
 	return matches, total, nil
+}
+
+// PrepareEvent verifies that the match exists and assigns an event sequence.
+
+func (r *MatchRepository) PrepareEvent(
+	ctx context.Context,
+	matchID int64,
+	requestedSeq *int64,
+) (int64, error) {
+	var seq int64
+
+	if requestedSeq == nil {
+		err := r.pool.QueryRow(ctx, `
+            UPDATE matches
+            SET last_seq = last_seq + 1
+            WHERE match_id = $1
+            RETURNING last_seq
+        `, matchID).Scan(&seq)
+
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, ErrMatchNotFound
+		}
+		if err != nil {
+			return 0, fmt.Errorf("assign event sequence: %w", err)
+		}
+
+		return seq, nil
+	}
+
+	if *requestedSeq <= 0 {
+		return 0, ErrInvalidSequence
+	}
+
+	err := r.pool.QueryRow(ctx, `
+        UPDATE matches
+        SET last_seq = $2
+        WHERE match_id = $1 AND last_seq < $2
+        RETURNING last_seq
+    `, matchID, *requestedSeq).Scan(&seq)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		var exists bool
+
+		checkErr := r.pool.QueryRow(ctx, `
+            SELECT EXISTS (
+                SELECT 1 FROM matches WHERE match_id = $1
+            )
+        `, matchID).Scan(&exists)
+
+		if checkErr != nil {
+			return 0, fmt.Errorf("check match existence: %w", checkErr)
+		}
+
+		if !exists {
+			return 0, ErrMatchNotFound
+		}
+
+		return 0, ErrInvalidSequence
+	}
+
+	if err != nil {
+		return 0, fmt.Errorf("update event sequence: %w", err)
+	}
+
+	return seq, nil
 }

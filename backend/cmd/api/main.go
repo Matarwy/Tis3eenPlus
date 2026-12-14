@@ -8,6 +8,7 @@ import (
 
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/config"
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/handlers"
+	"github.com/Matarwy/Tis3eenPlus/backend/internal/kafka"
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/postgres"
 )
 
@@ -24,10 +25,15 @@ func main() {
 	defer pool.Close()
 
 	matchRepo := postgres.NewMatchRepository(pool)
+	producer := kafka.NewProducer(cfg.KafkaBroker)
+	defer func() {
+		if err := producer.Close(); err != nil {
+			log.Printf("failed to close Kafka producer: %v", err)
+		}
+	}()
 
 	mux := http.NewServeMux()
-	handlers.RegisterRoutes(mux, matchRepo)
-
+	handlers.RegisterRoutes(mux, matchRepo, matchRepo, producer)
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           mux,

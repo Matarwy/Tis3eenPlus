@@ -26,7 +26,7 @@ func TestEventJSON(t *testing.T) {
 			t.Fatal("expected seq 52")
 		}
 		if event.Type != EventGoal || event.MatchID != 1001 ||
-			event.Score != "3-1" || event.Minute != 78 ||
+			event.Score != "3-1" || event.Minute == nil || *event.Minute != 78 ||
 			event.Team != "home" || event.Player != "R. Silva" ||
 			event.EventID != "a1-1001-52" {
 			t.Fatalf("unexpected goal event: %+v", event)
@@ -41,7 +41,8 @@ func TestEventJSON(t *testing.T) {
 			t.Fatal(err)
 		}
 		if event.Seq != nil || event.Type != "" ||
-			event.MatchID != 1001 || event.Score != "3-1" || event.Minute != 86 {
+			event.MatchID != 1001 || event.Score != "3-1" ||
+			event.Minute == nil || *event.Minute != 86 {
 			t.Fatalf("unexpected legacy event: %+v", event)
 		}
 	})
@@ -55,6 +56,19 @@ func TestEventJSON(t *testing.T) {
 		}
 		if event.Seq == nil || *event.Seq != 0 {
 			t.Fatal("expected an explicit seq of zero")
+		}
+	})
+
+	t.Run("missing minute", func(t *testing.T) {
+		body := []byte(`{"match_id":1001,"score":"3-1"}`)
+
+		var event Event
+		if err := json.Unmarshal(body, &event); err != nil {
+			t.Fatal(err)
+		}
+
+		if event.Minute != nil {
+			t.Fatalf("expected missing minute to be nil, got %d", *event.Minute)
 		}
 	})
 }
