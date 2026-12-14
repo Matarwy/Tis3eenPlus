@@ -17,7 +17,7 @@ type Event struct {
 	MatchID int64     `json:"match_id"`
 	Type    EventType `json:"type,omitempty"`
 	Score   string    `json:"score"`
-	Minute  int       `json:"minute"`
+	Minute  *int      `json:"minute"`
 	Seq     *int64    `json:"seq,omitempty"`
 	EventID string    `json:"event_id,omitempty"`
 	Team    string    `json:"team,omitempty"`

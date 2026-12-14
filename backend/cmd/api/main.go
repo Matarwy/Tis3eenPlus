@@ -9,7 +9,9 @@ import (
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/config"
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/handlers"
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/health"
+	"github.com/Matarwy/Tis3eenPlus/backend/internal/kafka"
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/postgres"
+	"github.com/Matarwy/Tis3eenPlus/backend/internal/redis"
 )
 
 func main() {
@@ -25,12 +27,28 @@ func main() {
 	defer pool.Close()
 
 	matchRepo := postgres.NewMatchRepository(pool)
+	redisClient, err := redis.NewClient(ctx, cfg.RedisAddr)
+	if err != nil {
+		log.Fatalf("failed to connect to Redis: %v", err)
+	}
+	defer func() {
+		if err := redisClient.Close(); err != nil {
+			log.Printf("failed to close Redis client: %v", err)
+		}
+	}()
+	producer := kafka.NewProducer(cfg.KafkaBroker)
+	defer func() {
+		if err := producer.Close(); err != nil {
+			log.Printf("failed to close Kafka producer: %v", err)
+		}
+	}()
 
 	mux := http.NewServeMux()
 
 	handlers.RegisterRoutes(mux, matchRepo)
 	handlers.RegisterHealth(mux, health.FromConfig(cfg))
 
+	handlers.RegisterRoutes(mux, matchRepo, matchRepo, matchRepo, producer, redisClient)
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           mux,
