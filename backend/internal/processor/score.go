@@ -9,7 +9,14 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
-var updateScoreScript = goredis.NewScript(`
+const sequenceComparisonLua = `
+local function isNewerSequence(incoming, last)
+    -- Compare canonical decimal strings without losing int64 precision.
+    return #incoming > #last or (#incoming == #last and incoming > last)
+end
+`
+
+var updateScoreScript = goredis.NewScript(sequenceComparisonLua + `
 local key = KEYS[1]
 if redis.call("EXISTS", key) == 0 then
     return -1
@@ -19,7 +26,7 @@ local last = redis.call("HGET", key, "last_seq") or "0"
 local incoming = ARGV[1]
 
 -- Compare canonical non-negative decimal strings without losing int64 precision.
-if #incoming < #last or (#incoming == #last and incoming <= last) then
+if not isNewerSequence(incoming, last) then
     return 0
 end
 
