@@ -1,0 +1,83 @@
+package processor
+
+import (
+	"context"
+	"maps"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
+	matchredis "github.com/Matarwy/Tis3eenPlus/backend/internal/redis"
+)
+
+func TestLateSecondYellowIsCountedOnce(t *testing.T) {
+	addr := os.Getenv("REDIS_TEST_ADDR")
+	if addr == "" {
+		t.Skip("set REDIS_TEST_ADDR to run against local Redis")
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	client, err := matchredis.NewClient(ctx, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+
+	matchID := time.Now().UnixNano()
+	key := matchredis.MatchKey(matchID)
+	seenKey := matchredis.MatchSeenKey(matchID)
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := client.Del(cleanupCtx, key, seenKey).Err(); err != nil {
+			t.Errorf("delete test keys: %v", err)
+		}
+	})
+
+	if err := client.HSet(ctx, key,
+		"score", "2-1", "minute", "78", "last_seq", "12",
+		"yh", "0", "rh", "0", "ya", "1", "ra", "0",
+	).Err(); err != nil {
+		t.Fatal(err)
+	}
+
+	event := models.Event{
+		Type:    models.EventRedCard,
+		Team:    "away",
+		Reason:  "SECOND_YELLOW",
+		EventID: "late-second-yellow",
+	}
+	cardFields, err := cardCounterFields(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	applied, err := updateMatchState(
+		ctx, client, matchID, 11, "1-1", 70, "", "1", event.EventID, cardFields...,
+	)
+	if err != nil || !applied {
+		t.Fatalf("first delivery: applied = %v, err = %v", applied, err)
+	}
+
+	applied, err = updateMatchState(
+		ctx, client, matchID, 11, "1-1", 70, "", "1", event.EventID, cardFields...,
+	)
+	if err != nil || applied {
+		t.Fatalf("duplicate delivery: applied = %v, err = %v", applied, err)
+	}
+
+	got, err := client.HGetAll(ctx, key).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"score": "2-1", "minute": "78", "last_seq": "12",
+		"yh": "0", "rh": "0", "ya": "2", "ra": "1",
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("match state = %v, want %v", got, want)
+	}
+}

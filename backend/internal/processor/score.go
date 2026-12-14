@@ -52,6 +52,11 @@ if ARGV[4] ~= "" then
     end
 end
 
+for i = 7, #ARGV do
+    redis.call("HINCRBY", key, ARGV[i], 1)
+    applied = 1
+end
+
 if eventID ~= "" then
     redis.call("SADD", KEYS[2], eventID)
 end
@@ -80,14 +85,27 @@ func updateMatchState(
 	status models.MatchStatus,
 	writeScore string,
 	eventID string,
+	cardFields ...string,
 ) (bool, error) {
 	if seq < 1 {
 		return false, fmt.Errorf("match update sequence must be positive: %d", seq)
 	}
 
+	if len(cardFields) > 0 && eventID == "" {
+		return false, fmt.Errorf("card update for match %d requires an event ID", matchID)
+	}
+
+	args := []any{
+		strconv.FormatInt(seq, 10), score, minute, string(status), writeScore, eventID,
+	}
+
+	for _, field := range cardFields {
+		args = append(args, field)
+	}
+
 	result, err := updateMatchStateScript.Run(ctx, client,
 		[]string{matchredis.MatchKey(matchID), matchredis.MatchSeenKey(matchID)},
-		strconv.FormatInt(seq, 10), score, minute, string(status), writeScore, eventID,
+		args...,
 	).Int()
 	if err != nil {
 		return false, fmt.Errorf("update Redis state for match %d: %w", matchID, err)
