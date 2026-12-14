@@ -1,18 +1,32 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"time"
 
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/config"
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/handlers"
+	"github.com/Matarwy/Tis3eenPlus/backend/internal/postgres"
 )
 
 func main() {
 	cfg := config.Load()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	pool, err := postgres.NewPool(ctx, cfg.PostgresDSN)
+	if err != nil {
+		log.Fatalf("failed to connect to PostgreSQL: %v", err)
+	}
+	defer pool.Close()
+
+	matchRepo := postgres.NewMatchRepository(pool)
+
 	mux := http.NewServeMux()
-	handlers.RegisterRoutes(mux)
+	handlers.RegisterRoutes(mux, matchRepo)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -21,7 +35,8 @@ func main() {
 	}
 
 	log.Printf("HTTP server listening on %s", server.Addr)
-	if err := server.ListenAndServe(); err != nil {
-		log.Fatal(err)
+
+	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Printf("HTTP server error: %v", err)
 	}
 }
