@@ -24,6 +24,12 @@ if redis.call("EXISTS", key) == 0 then
     return -1
 end
 
+local eventID = ARGV[6]
+
+if eventID ~= "" and redis.call("SISMEMBER", KEYS[2], eventID) == 1 then
+    return 0
+end
+
 local incoming = ARGV[1]
 local applied = 0
 
@@ -46,6 +52,10 @@ if ARGV[4] ~= "" then
     end
 end
 
+if eventID ~= "" then
+    redis.call("SADD", KEYS[2], eventID)
+end
+
 return applied
 `)
 
@@ -57,7 +67,7 @@ func updateScore(
 	score string,
 	minute int,
 ) (bool, error) {
-	return updateMatchState(ctx, client, matchID, seq, score, minute, "", "1")
+	return updateMatchState(ctx, client, matchID, seq, score, minute, "", "1", "")
 }
 
 func updateMatchState(
@@ -69,14 +79,15 @@ func updateMatchState(
 	minute int,
 	status models.MatchStatus,
 	writeScore string,
+	eventID string,
 ) (bool, error) {
 	if seq < 1 {
 		return false, fmt.Errorf("match update sequence must be positive: %d", seq)
 	}
 
 	result, err := updateMatchStateScript.Run(ctx, client,
-		[]string{matchredis.MatchKey(matchID)},
-		strconv.FormatInt(seq, 10), score, minute, string(status), writeScore,
+		[]string{matchredis.MatchKey(matchID), matchredis.MatchSeenKey(matchID)},
+		strconv.FormatInt(seq, 10), score, minute, string(status), writeScore, eventID,
 	).Int()
 	if err != nil {
 		return false, fmt.Errorf("update Redis state for match %d: %w", matchID, err)

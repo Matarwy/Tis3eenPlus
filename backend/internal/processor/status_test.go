@@ -77,7 +77,7 @@ func TestUpdateStatusUsesIndependentSequence(t *testing.T) {
 
 	// Sequence 13 is stale for the score and fresh for the status.
 	applied, err = updateMatchState(
-		ctx, client, matchID, 13, "1-1", 44, models.StatusLive, "1",
+		ctx, client, matchID, 13, "1-1", 44, models.StatusLive, "1", "",
 	)
 	if err != nil || !applied {
 		t.Fatalf("combined seq 13: applied = %v, err = %v", applied, err)
