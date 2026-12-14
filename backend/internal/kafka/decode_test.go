@@ -29,7 +29,7 @@ func TestDecodeEvent(t *testing.T) {
 			t.Fatalf("expected seq 52, got %v", event.Seq)
 		}
 		if event.Type != models.EventGoal || event.MatchID != 1001 ||
-			event.Minute != 78 || event.Score != "3-1" ||
+			event.Minute == nil || *event.Minute != 78 || event.Score != "3-1" ||
 			event.EventID != "a1-1001-52" ||
 			event.Team != "home" || event.Player != "R. Silva" {
 			t.Fatalf("unexpected GOAL event: %+v", event)
@@ -44,7 +44,7 @@ func TestDecodeEvent(t *testing.T) {
 			t.Fatal(err)
 		}
 		if event.Seq != nil || event.Type != "" ||
-			event.MatchID != 1001 || event.Score != "3-1" || event.Minute != 86 {
+			event.MatchID != 1001 || event.Score != "3-1" || event.Minute == nil || *event.Minute != 86 {
 			t.Fatalf("unexpected legacy event: %+v", event)
 		}
 	})

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -16,15 +18,27 @@ import (
 type matchCreator interface {
 	CreateMatch(context.Context, models.CreateMatchRequest, time.Time) error
 }
+type eventRepository interface {
+	PrepareEvent(context.Context, int64, *int64) (int64, error)
+}
 
-func RegisterRoutes(mux *http.ServeMux, repo matchCreator) {
+type eventPublisher interface {
+	Publish(context.Context, models.Event) error
+}
+
+func RegisterRoutes(
+	mux *http.ServeMux,
+	repo matchCreator,
+	eventRepo eventRepository,
+	producer eventPublisher,
+) {
 	mux.HandleFunc("POST /api/v1/matches", createMatch(repo))
 
 	mux.HandleFunc("GET /api/v1/matches", unavailable)
 	mux.HandleFunc("GET /api/v1/matches/{match_id}", unavailable)
 	mux.HandleFunc("GET /api/v1/matches/{match_id}/score", unavailable)
 	mux.HandleFunc("GET /api/v1/matches/{match_id}/events", unavailable)
-	mux.HandleFunc("POST /api/v1/events", unavailable)
+	mux.HandleFunc("POST /api/v1/events", ingestEvent(eventRepo, producer))
 	mux.HandleFunc("POST /api/v1/events/batch", unavailable)
 	mux.HandleFunc("GET /api/v1/health", unavailable)
 	mux.HandleFunc("GET /api/v1/stats", unavailable)
@@ -78,6 +92,141 @@ func createMatch(repo matchCreator) http.HandlerFunc {
 		_ = json.NewEncoder(w).Encode(models.CreateMatchResponse{
 			Status:  "created",
 			MatchID: req.MatchID,
+		})
+	}
+}
+
+var scorePattern = regexp.MustCompile(`^[0-9]+-[0-9]+$`)
+
+func ingestEvent(repo eventRepository, producer eventPublisher) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var event models.Event
+
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
+
+		if err := decoder.Decode(&event); err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_JSON", "invalid JSON")
+			return
+		}
+
+		var extra any
+		if err := decoder.Decode(&extra); err != io.EOF {
+			writeError(w, http.StatusBadRequest, "INVALID_BODY", "request must contain one JSON object")
+			return
+		}
+
+		if event.Type == "" {
+			event.Type = models.EventScoreUpdate
+		}
+
+		event.Score = strings.TrimSpace(event.Score)
+		event.Team = strings.ToLower(strings.TrimSpace(event.Team))
+		event.Player = strings.TrimSpace(event.Player)
+		event.Reason = strings.TrimSpace(event.Reason)
+		if len(event.EventID) > 64 {
+			writeError(w, http.StatusUnprocessableEntity, "INVALID_EVENT", "event_id must not exceed 64 characters")
+			return
+		}
+
+		if event.MatchID <= 0 || event.Score == "" {
+			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "match_id and score are required")
+			return
+		}
+
+		if !scorePattern.MatchString(event.Score) {
+			writeError(w, http.StatusUnprocessableEntity, "INVALID_SCORE", "invalid score format")
+			return
+		}
+
+		if event.Minute == nil || *event.Minute < 0 || *event.Minute > 150 {
+			writeError(w, http.StatusUnprocessableEntity, "INVALID_MINUTE", "minute must be between 0 and 150")
+			return
+		}
+
+		validTypes := map[models.EventType]bool{
+			models.EventKickoff:     true,
+			models.EventGoal:        true,
+			models.EventYellowCard:  true,
+			models.EventRedCard:     true,
+			models.EventHalfTime:    true,
+			models.EventSecondHalf:  true,
+			models.EventFullTime:    true,
+			models.EventScoreUpdate: true,
+		}
+
+		if !validTypes[event.Type] {
+			writeError(w, http.StatusUnprocessableEntity, "INVALID_EVENT", "unknown event type")
+			return
+		}
+
+		needsPlayer := event.Type == models.EventGoal ||
+			event.Type == models.EventYellowCard ||
+			event.Type == models.EventRedCard
+
+		if needsPlayer {
+			if event.Team != "home" && event.Team != "away" {
+				writeError(w, http.StatusUnprocessableEntity, "INVALID_TEAM", "team must be home or away")
+				return
+			}
+
+			if event.Player == "" {
+				writeError(w, http.StatusUnprocessableEntity, "INVALID_EVENT", "player is required")
+				return
+			}
+		}
+
+		if event.Type == models.EventRedCard &&
+			event.Reason != "" &&
+			event.Reason != "STRAIGHT_RED" &&
+			event.Reason != "SECOND_YELLOW" {
+			writeError(w, http.StatusUnprocessableEntity, "INVALID_EVENT", "invalid red card reason")
+			return
+		}
+
+		if event.TS == "" {
+			event.TS = time.Now().UTC().Format(time.RFC3339Nano)
+		} else {
+			parsed, err := time.Parse(time.RFC3339Nano, event.TS)
+			if err != nil {
+				writeError(w, http.StatusUnprocessableEntity, "INVALID_EVENT", "invalid event timestamp")
+				return
+			}
+			event.TS = parsed.UTC().Format(time.RFC3339Nano)
+		}
+
+		seq, err := repo.PrepareEvent(r.Context(), event.MatchID, event.Seq)
+
+		if errors.Is(err, postgres.ErrMatchNotFound) {
+			writeError(w, http.StatusNotFound, "MATCH_NOT_FOUND", "match not found")
+			return
+		}
+
+		if errors.Is(err, postgres.ErrInvalidSequence) {
+			writeError(w, http.StatusUnprocessableEntity, "INVALID_SEQ", "sequence must be greater than last sequence")
+			return
+		}
+
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "database unavailable")
+			return
+		}
+
+		event.Seq = &seq
+
+		if event.EventID == "" {
+			event.EventID = fmt.Sprintf("%d-%d", event.MatchID, seq)
+		}
+
+		if err := producer.Publish(r.Context(), event); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "failed to publish event")
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(models.AcceptEventResponse{
+			Status: "accepted",
 		})
 	}
 }
