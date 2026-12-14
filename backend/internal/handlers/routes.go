@@ -8,15 +8,21 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/postgres"
+	rediskeys "github.com/Matarwy/Tis3eenPlus/backend/internal/redis"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 type matchCreator interface {
 	CreateMatch(context.Context, models.CreateMatchRequest, time.Time) error
+}
+type matchReader interface {
+	GetMatch(context.Context, int64) (models.MatchView, error)
 }
 type eventRepository interface {
 	PrepareEvent(context.Context, int64, *int64) (int64, error)
@@ -29,19 +35,127 @@ type eventPublisher interface {
 func RegisterRoutes(
 	mux *http.ServeMux,
 	repo matchCreator,
+	reader matchReader,
 	eventRepo eventRepository,
 	producer eventPublisher,
+	redisClient *goredis.Client,
 ) {
 	mux.HandleFunc("POST /api/v1/matches", createMatch(repo))
 
 	mux.HandleFunc("GET /api/v1/matches", unavailable)
 	mux.HandleFunc("GET /api/v1/matches/{match_id}", unavailable)
-	mux.HandleFunc("GET /api/v1/matches/{match_id}/score", unavailable)
+	mux.HandleFunc(
+		"GET /api/v1/matches/{match_id}/score",
+		getMatchScore(reader, redisClient),
+	)
 	mux.HandleFunc("GET /api/v1/matches/{match_id}/events", unavailable)
 	mux.HandleFunc("POST /api/v1/events", ingestEvent(eventRepo, producer))
 	mux.HandleFunc("POST /api/v1/events/batch", unavailable)
 	mux.HandleFunc("GET /api/v1/health", unavailable)
 	mux.HandleFunc("GET /api/v1/stats", unavailable)
+}
+
+func getMatchScore(repo matchReader, redisClient *goredis.Client) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		// Read the match ID from the URL.
+		matchID, err := strconv.ParseInt(r.PathValue("match_id"), 10, 64)
+		if err != nil || matchID <= 0 {
+			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "invalid match_id")
+			return
+		}
+
+		ctx := r.Context()
+		key := rediskeys.MatchKey(matchID)
+
+		// Try to get the match from Redis first.
+		cached, err := redisClient.HGetAll(ctx, key).Result()
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "redis unavailable")
+			return
+		}
+
+		// Check whether Redis contains all required score fields.
+		if len(cached) > 0 {
+			minute, minuteErr := strconv.Atoi(cached["minute"])
+
+			status := models.MatchStatus(cached["status"])
+
+			validStatus := status == models.StatusScheduled ||
+				status == models.StatusLive ||
+				status == models.StatusHalfTime ||
+				status == models.StatusFinished
+
+			if minuteErr == nil &&
+				minute >= 0 && minute <= 150 &&
+				cached["home_team"] != "" &&
+				cached["away_team"] != "" &&
+				scorePattern.MatchString(cached["score"]) &&
+				validStatus {
+				score := models.ScoreView{
+					MatchID:  matchID,
+					HomeTeam: cached["home_team"],
+					AwayTeam: cached["away_team"],
+					Score:    cached["score"],
+					Minute:   minute,
+					Status:   models.MatchStatus(cached["status"]),
+				}
+
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(score)
+				return
+			}
+		}
+
+		// Cache miss: get the match from PostgreSQL.
+		match, err := repo.GetMatch(ctx, matchID)
+
+		if errors.Is(err, postgres.ErrMatchNotFound) {
+			writeError(w, http.StatusNotFound, "MATCH_NOT_FOUND", "match not found")
+			return
+		}
+
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "database unavailable")
+			return
+		}
+
+		// Store the score fields in the Redis hash.
+		err = redisClient.HSet(ctx, key, map[string]interface{}{
+			"home_team":  match.HomeTeam,
+			"away_team":  match.AwayTeam,
+			"start_time": match.StartTime,
+			"score":      match.Score,
+			"minute":     strconv.Itoa(match.Minute),
+			"status":     string(match.Status),
+			"last_seq":   strconv.FormatInt(match.LastSeq, 10),
+			"yh":         strconv.Itoa(match.Cards.Home.Yellow),
+			"rh":         strconv.Itoa(match.Cards.Home.Red),
+			"ya":         strconv.Itoa(match.Cards.Away.Yellow),
+			"ra":         strconv.Itoa(match.Cards.Away.Red),
+			"updated_at": match.UpdatedAt,
+		}).Err()
+
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "redis unavailable")
+			return
+		}
+
+		// Finished matches expire after 24 hours.
+		if match.Status == models.StatusFinished {
+			err = redisClient.Expire(ctx, key, 24*time.Hour).Err()
+		} else {
+			err = redisClient.Persist(ctx, key).Err()
+		}
+
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "redis unavailable")
+			return
+		}
+
+		// Return the score after the cache has been updated.
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(match.ScoreView)
+	}
 }
 
 func createMatch(repo matchCreator) http.HandlerFunc {
