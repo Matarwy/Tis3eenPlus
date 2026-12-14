@@ -4,16 +4,16 @@ Tis3een+ is a live football scores project. A simulator sends match events to th
 
 ## Repository layout
 
-| Path | Purpose |
-| --- | --- |
-| `frontend/` | Match list, live scores, and match details |
-| `backend/cmd/api/` | HTTP API entry point |
-| `backend/cmd/consumer/` | Kafka consumer entry point |
-| `backend/internal/config/` | Environment configuration for both entry points |
-| `backend/internal/handlers/` | API v1 route registration |
-| `backend/internal/models/` | Shared match, event, and API response types |
-| `scripts/` | Course simulator, watcher, and reference server once available |
-| `compose.yaml` | Local Kafka, Redis, and PostgreSQL |
+| Path                         | Purpose                                                        |
+| ---------------------------- | -------------------------------------------------------------- |
+| `frontend/`                  | Match list, live scores, and match details                     |
+| `backend/cmd/api/`           | HTTP API entry point                                           |
+| `backend/cmd/consumer/`      | Kafka consumer entry point                                     |
+| `backend/internal/config/`   | Environment configuration for both entry points                |
+| `backend/internal/handlers/` | API v1 route registration                                      |
+| `backend/internal/models/`   | Shared match, event, and API response types                    |
+| `scripts/`                   | Course simulator, watcher, and reference server once available |
+| `compose.yaml`               | Local Kafka, Redis, and PostgreSQL                             |
 
 ## Local development
 
@@ -24,11 +24,11 @@ docker compose up -d --wait
 docker compose ps
 ```
 
-| Service | From your terminal | From a Compose container |
-| --- | --- | --- |
-| Kafka | `localhost:9092` | `kafka:19092` |
-| Redis | `localhost:6379` | `redis:6379` |
-| PostgreSQL | `localhost:5432` | `postgres:5432` |
+| Service    | From your terminal | From a Compose container |
+| ---------- | ------------------ | ------------------------ |
+| Kafka      | `localhost:9092`   | `kafka:19092`            |
+| Redis      | `localhost:6379`   | `redis:6379`             |
+| PostgreSQL | `localhost:5432`   | `postgres:5432`          |
 
 The local PostgreSQL database, username, and password are all `tis3een`. Redis has no password. Compose binds the published ports to loopback for local development. Kafka topic auto-creation is disabled; the `kafka-init` service creates the `match_updates` topic with 12 partitions and then exits.
 
@@ -91,11 +91,11 @@ go test ./...
 Both entry points read configuration from the environment. An unset or
 empty variable uses the development default.
 
-| Variable | Local default |
-| --- | --- |
-| `HTTP_ADDR` | `:8000` |
-| `KAFKA_BROKER` | `localhost:9092` |
-| `REDIS_ADDR` | `localhost:6379` |
+| Variable       | Local default                                                       |
+| -------------- | ------------------------------------------------------------------- |
+| `HTTP_ADDR`    | `:8000`                                                             |
+| `KAFKA_BROKER` | `localhost:9092`                                                    |
+| `REDIS_ADDR`   | `localhost:6379`                                                    |
 | `POSTGRES_DSN` | `postgres://tis3een:tis3een@localhost:5432/tis3een?sslmode=disable` |
 
 From `backend/`, start the API:
@@ -110,8 +110,10 @@ In another terminal, check route registration:
 curl -i http://localhost:8000/api/v1/health
 ```
 
-All nine API v1 routes are registered and currently return a placeholder
-`503` JSON response with code `UNAVAILABLE`.
+`GET /api/v1/health` checks PostgreSQL, Redis and Kafka (2 s timeout) and
+returns `200`, or `503` with code `UNAVAILABLE` naming the unavailable
+dependencies. The other eight routes currently return a placeholder `503` JSON
+response with code `UNAVAILABLE`.
 
 From `backend/`, run the consumer entry point:
 

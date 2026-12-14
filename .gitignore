@@ -17,3 +17,5 @@ config.bat
 *.swp
 *.swo
 *~
+
+.env
