@@ -2,6 +2,7 @@ package processor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -10,6 +11,8 @@ import (
 
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
 )
+
+var errMatchStateMissing = errors.New("match has no Redis state")
 
 const sequenceComparisonLua = `
 local function isNewerSequence(incoming, last)
@@ -155,7 +158,7 @@ func updateMatchState(
 		return false, fmt.Errorf("update Redis state for match %d: %w", matchID, err)
 	}
 	if result == -1 {
-		return false, fmt.Errorf("match %d has no Redis state", matchID)
+		return false, fmt.Errorf("match %d: %w", matchID, errMatchStateMissing)
 	}
 
 	return result == 1, nil

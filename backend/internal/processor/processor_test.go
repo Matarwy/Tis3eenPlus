@@ -46,7 +46,7 @@ func TestProcessEventUpdatesRedisMatch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	processor := NewRedisProcessor(client)
+	processor := NewRedisProcessor(client, nil)
 	kickoffSeq, kickoffMinute := int64(1), 0
 	if err := processor.ProcessEvent(ctx, models.Event{
 		MatchID: matchID,

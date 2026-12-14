@@ -2,18 +2,25 @@ package processor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
+	matchredis "github.com/Matarwy/Tis3eenPlus/backend/internal/redis"
 	goredis "github.com/redis/go-redis/v9"
 )
 
-type RedisProcessor struct {
-	client *goredis.Client
+type matchReader interface {
+	GetMatch(ctx context.Context, matchID int64) (models.MatchView, error)
 }
 
-func NewRedisProcessor(client *goredis.Client) *RedisProcessor {
-	return &RedisProcessor{client: client}
+type RedisProcessor struct {
+	client  *goredis.Client
+	matches matchReader
+}
+
+func NewRedisProcessor(client *goredis.Client, matches matchReader) *RedisProcessor {
+	return &RedisProcessor{client: client, matches: matches}
 }
 
 func (p *RedisProcessor) ProcessEvent(ctx context.Context, event models.Event) error {
@@ -58,9 +65,27 @@ func (p *RedisProcessor) ProcessEvent(ctx context.Context, event models.Event) e
 		eventID = ""
 	}
 
-	_, err = updateMatchState(
-		ctx, p.client, event.MatchID, *event.Seq, event.Score, *event.Minute,
-		status, "1", eventID, payload, cardFields...,
-	)
-	return err
+	apply := func() error {
+		_, err := updateMatchState(
+			ctx, p.client, event.MatchID, *event.Seq, event.Score, *event.Minute,
+			status, "1", eventID, payload, cardFields...,
+		)
+		return err
+	}
+
+	err = apply()
+	if !errors.Is(err, errMatchStateMissing) || p.matches == nil {
+		return err
+	}
+
+	match, err := p.matches.GetMatch(ctx, event.MatchID)
+	if err != nil {
+		return fmt.Errorf("load match %d for Redis initialization: %w", event.MatchID, err)
+	}
+
+	if _, err := matchredis.InitializeMatchIfMissing(ctx, p.client, match); err != nil {
+		return err
+	}
+
+	return apply()
 }
