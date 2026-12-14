@@ -1,5 +1,3 @@
-.env
-.env.*
 !.env.example
 node_modules/
 dist/
@@ -8,7 +6,6 @@ __pycache__/
 .venv/
 
 # Local configuration
-.vscode/
 .idea/
 .vs/
 *.code-workspace

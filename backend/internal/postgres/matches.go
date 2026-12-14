@@ -1,0 +1,171 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
+)
+
+var (
+	ErrMatchAlreadyExists = errors.New("match already exists")
+	ErrMatchNotFound      = errors.New("match not found")
+)
+
+type MatchRepository struct {
+	pool *pgxpool.Pool
+}
+
+func NewMatchRepository(pool *pgxpool.Pool) *MatchRepository {
+	return &MatchRepository{pool: pool}
+}
+
+// CreateMatch inserts a match and lets PostgreSQL apply its defaults.
+func (r *MatchRepository) CreateMatch(
+	ctx context.Context,
+	req models.CreateMatchRequest,
+	startTime time.Time,
+) error {
+	_, err := r.pool.Exec(
+		ctx,
+		`INSERT INTO matches (match_id, home_team, away_team, start_time)
+		 VALUES ($1, $2, $3, $4)`,
+		req.MatchID,
+		req.HomeTeam,
+		req.AwayTeam,
+		startTime.UTC(),
+	)
+
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return ErrMatchAlreadyExists
+		}
+		return fmt.Errorf("create match: %w", err)
+	}
+
+	return nil
+}
+
+// GetMatch returns one match by its ID.
+func (r *MatchRepository) GetMatch(
+	ctx context.Context,
+	matchID int64,
+) (models.MatchView, error) {
+	var match models.MatchView
+	var startTime, updatedAt time.Time
+
+	err := r.pool.QueryRow(
+		ctx,
+		`SELECT match_id, home_team, away_team, score, minute, status,
+		        start_time, yellow_home, yellow_away,
+		        red_home, red_away, updated_at
+		 FROM matches
+		 WHERE match_id = $1`,
+		matchID,
+	).Scan(
+		&match.MatchID,
+		&match.HomeTeam,
+		&match.AwayTeam,
+		&match.Score,
+		&match.Minute,
+		&match.Status,
+		&startTime,
+		&match.Cards.Home.Yellow,
+		&match.Cards.Away.Yellow,
+		&match.Cards.Home.Red,
+		&match.Cards.Away.Red,
+		&updatedAt,
+	)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return models.MatchView{}, ErrMatchNotFound
+	}
+	if err != nil {
+		return models.MatchView{}, fmt.Errorf("get match: %w", err)
+	}
+
+	match.StartTime = startTime.UTC().Format(time.RFC3339Nano)
+	match.UpdatedAt = updatedAt.UTC().Format(time.RFC3339Nano)
+
+	return match, nil
+}
+
+// ListMatches returns matches with pagination and an optional status filter.
+func (r *MatchRepository) ListMatches(
+	ctx context.Context,
+	status models.MatchStatus,
+	limit, offset int,
+) ([]models.MatchView, int, error) {
+	var total int
+
+	err := r.pool.QueryRow(
+		ctx,
+		`SELECT COUNT(*) FROM matches
+		 WHERE ($1 = '' OR status = $1)`,
+		string(status),
+	).Scan(&total)
+	if err != nil {
+		return nil, 0, fmt.Errorf("count matches: %w", err)
+	}
+
+	rows, err := r.pool.Query(
+		ctx,
+		`SELECT match_id, home_team, away_team, score, minute, status,
+		        start_time, yellow_home, yellow_away,
+		        red_home, red_away, updated_at
+		 FROM matches
+		 WHERE ($1 = '' OR status = $1)
+		 ORDER BY start_time ASC, match_id ASC
+		 LIMIT $2 OFFSET $3`,
+		string(status),
+		limit,
+		offset,
+	)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list matches: %w", err)
+	}
+	defer rows.Close()
+
+	matches := make([]models.MatchView, 0)
+
+	for rows.Next() {
+		var match models.MatchView
+		var startTime, updatedAt time.Time
+
+		err := rows.Scan(
+			&match.MatchID,
+			&match.HomeTeam,
+			&match.AwayTeam,
+			&match.Score,
+			&match.Minute,
+			&match.Status,
+			&startTime,
+			&match.Cards.Home.Yellow,
+			&match.Cards.Away.Yellow,
+			&match.Cards.Home.Red,
+			&match.Cards.Away.Red,
+			&updatedAt,
+		)
+		if err != nil {
+			return nil, 0, fmt.Errorf("scan match: %w", err)
+		}
+
+		match.StartTime = startTime.UTC().Format(time.RFC3339Nano)
+		match.UpdatedAt = updatedAt.UTC().Format(time.RFC3339Nano)
+
+		matches = append(matches, match)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("iterate matches: %w", err)
+	}
+
+	return matches, total, nil
+}
