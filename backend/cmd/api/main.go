@@ -8,6 +8,7 @@ import (
 
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/config"
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/handlers"
+	"github.com/Matarwy/Tis3eenPlus/backend/internal/health"
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/kafka"
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/postgres"
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/redis"
@@ -44,6 +45,8 @@ func main() {
 
 	mux := http.NewServeMux()
 	handlers.RegisterRoutes(mux, matchRepo, matchRepo, matchRepo, producer, redisClient)
+	handlers.RegisterHealth(mux, health.FromConfig(cfg))
+
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           mux,
