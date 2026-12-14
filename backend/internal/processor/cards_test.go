@@ -29,10 +29,11 @@ func TestLateSecondYellowIsCountedOnce(t *testing.T) {
 	matchID := time.Now().UnixNano()
 	key := matchredis.MatchKey(matchID)
 	seenKey := matchredis.MatchSeenKey(matchID)
+	eventsKey := matchredis.MatchEventsKey(matchID)
 	t.Cleanup(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		if err := client.Del(cleanupCtx, key, seenKey).Err(); err != nil {
+		if err := client.Del(cleanupCtx, key, seenKey, eventsKey).Err(); err != nil {
 			t.Errorf("delete test keys: %v", err)
 		}
 	})
@@ -44,26 +45,57 @@ func TestLateSecondYellowIsCountedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	goalMinute := 78
+	goal := models.Event{
+		Type:    models.EventGoal,
+		Team:    "home",
+		Player:  "Test Player",
+		EventID: "goal-12",
+		Score:   "2-1",
+		Minute:  &goalMinute,
+	}
+	goalJSON, err := timelinePayload(goal, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	goalApplied, err := updateMatchState(
+		ctx, client, matchID, 12, goal.Score, goalMinute,
+		"", "1", goal.EventID, goalJSON,
+	)
+	if err != nil || !goalApplied {
+		t.Fatalf("store goal: applied = %v, err = %v", goalApplied, err)
+	}
+
+	cardMinute := 70
 	event := models.Event{
 		Type:    models.EventRedCard,
 		Team:    "away",
 		Reason:  "SECOND_YELLOW",
 		EventID: "late-second-yellow",
+		Score:   "1-1",
+		Minute:  &cardMinute,
 	}
+
+	cardJSON, err := timelinePayload(event, 11)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	cardFields, err := cardCounterFields(event)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	applied, err := updateMatchState(
-		ctx, client, matchID, 11, "1-1", 70, "", "1", event.EventID, cardFields...,
+		ctx, client, matchID, 11, event.Score, cardMinute, "", "1", event.EventID, cardJSON, cardFields...,
 	)
 	if err != nil || !applied {
 		t.Fatalf("first delivery: applied = %v, err = %v", applied, err)
 	}
 
 	applied, err = updateMatchState(
-		ctx, client, matchID, 11, "1-1", 70, "", "1", event.EventID, cardFields...,
+		ctx, client, matchID, 11, event.Score, cardMinute, "", "1", event.EventID, cardJSON, cardFields...,
 	)
 	if err != nil || applied {
 		t.Fatalf("duplicate delivery: applied = %v, err = %v", applied, err)
@@ -79,5 +111,12 @@ func TestLateSecondYellowIsCountedOnce(t *testing.T) {
 	}
 	if !maps.Equal(got, want) {
 		t.Fatalf("match state = %v, want %v", got, want)
+	}
+	entries, err := client.LRange(ctx, eventsKey, 0, -1).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 || entries[0] != cardJSON || entries[1] != goalJSON {
+		t.Fatalf("timeline = %v, want one card at seq 11 followed by the goal at seq 12", entries)
 	}
 }

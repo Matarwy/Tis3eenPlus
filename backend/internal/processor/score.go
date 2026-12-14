@@ -33,6 +33,31 @@ end
 local incoming = ARGV[1]
 local applied = 0
 
+local timeline = ARGV[7]
+local before = nil
+
+if timeline ~= "" then
+    local tail = redis.call("LINDEX", KEYS[3], -1)
+    if tail then
+        local tailSeq = string.match(tail, '^{"seq":(%d+),')
+        if not tailSeq then
+            return redis.error_reply("invalid timeline entry")
+        end
+        if isNewerSequence(tailSeq, incoming) then
+            for _, item in ipairs(redis.call("LRANGE", KEYS[3], 0, -1)) do
+                local itemSeq = string.match(item, '^{"seq":(%d+),')
+                if not itemSeq then
+                    return redis.error_reply("invalid timeline entry")
+                end
+                if isNewerSequence(itemSeq, incoming) then
+                    before = item
+                    break
+                end
+            end
+        end
+    end
+end
+
 if ARGV[5] == "1" then
     local last = redis.call("HGET", key, "last_seq") or "0"
     if isNewerSequence(incoming, last) then
@@ -52,8 +77,17 @@ if ARGV[4] ~= "" then
     end
 end
 
-for i = 7, #ARGV do
+for i = 8, #ARGV do
     redis.call("HINCRBY", key, ARGV[i], 1)
+    applied = 1
+end
+
+if timeline ~= "" then
+    if before then
+        redis.call("LINSERT", KEYS[3], "BEFORE", before, timeline)
+    else
+        redis.call("RPUSH", KEYS[3], timeline)
+    end
     applied = 1
 end
 
@@ -72,7 +106,7 @@ func updateScore(
 	score string,
 	minute int,
 ) (bool, error) {
-	return updateMatchState(ctx, client, matchID, seq, score, minute, "", "1", "")
+	return updateMatchState(ctx, client, matchID, seq, score, minute, "", "1", "", "")
 }
 
 func updateMatchState(
@@ -85,10 +119,15 @@ func updateMatchState(
 	status models.MatchStatus,
 	writeScore string,
 	eventID string,
+	timelineJSON string,
 	cardFields ...string,
 ) (bool, error) {
 	if seq < 1 {
 		return false, fmt.Errorf("match update sequence must be positive: %d", seq)
+	}
+
+	if timelineJSON != "" && eventID == "" {
+		return false, fmt.Errorf("timeline update for match %d requires an event ID", matchID)
 	}
 
 	if len(cardFields) > 0 && eventID == "" {
@@ -96,7 +135,8 @@ func updateMatchState(
 	}
 
 	args := []any{
-		strconv.FormatInt(seq, 10), score, minute, string(status), writeScore, eventID,
+		strconv.FormatInt(seq, 10), score, minute, string(status), writeScore,
+		eventID, timelineJSON,
 	}
 
 	for _, field := range cardFields {
@@ -104,7 +144,11 @@ func updateMatchState(
 	}
 
 	result, err := updateMatchStateScript.Run(ctx, client,
-		[]string{matchredis.MatchKey(matchID), matchredis.MatchSeenKey(matchID)},
+		[]string{
+			matchredis.MatchKey(matchID),
+			matchredis.MatchSeenKey(matchID),
+			matchredis.MatchEventsKey(matchID),
+		},
 		args...,
 	).Int()
 	if err != nil {

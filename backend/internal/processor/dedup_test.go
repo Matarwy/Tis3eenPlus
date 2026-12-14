@@ -50,7 +50,7 @@ func TestUpdateMatchStateRejectsDuplicateEventID(t *testing.T) {
 	const eventID = "test-event-1"
 
 	applied, err := updateMatchState(
-		ctx, client, matchID, 12, "2-1", 45, models.StatusHalfTime, "1", eventID,
+		ctx, client, matchID, 12, "2-1", 45, models.StatusHalfTime, "1", eventID, "",
 	)
 	if err != nil || !applied {
 		t.Fatalf("first delivery: applied = %v, err = %v", applied, err)
@@ -62,7 +62,7 @@ func TestUpdateMatchStateRejectsDuplicateEventID(t *testing.T) {
 	}
 
 	applied, err = updateMatchState(
-		ctx, client, matchID, 13, "3-1", 46, models.StatusLive, "1", eventID,
+		ctx, client, matchID, 13, "3-1", 46, models.StatusLive, "1", eventID, "",
 	)
 	if err != nil || applied {
 		t.Fatalf("duplicate delivery: applied = %v, err = %v", applied, err)

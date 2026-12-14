@@ -14,5 +14,5 @@ func updateStatus(
 	seq int64,
 	status models.MatchStatus,
 ) (bool, error) {
-	return updateMatchState(ctx, client, matchID, seq, "", 0, status, "0", "")
+	return updateMatchState(ctx, client, matchID, seq, "", 0, status, "0", "", "")
 }
