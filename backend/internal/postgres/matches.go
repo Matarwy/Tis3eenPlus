@@ -235,4 +235,46 @@ func (r *MatchRepository) PrepareEvent(
 	}
 
 	return seq, nil
+	
+}
+
+// SaveEvent persists a timeline event.
+// Duplicate event IDs are ignored.
+func (r *MatchRepository) SaveEvent(
+    ctx context.Context,
+    event models.Event,
+) error {
+    if event.Type == models.EventScoreUpdate {
+        return nil
+    }
+
+    _, err := r.pool.Exec(ctx, `
+        INSERT INTO match_events (
+            event_id, match_id, seq, type, minute,
+            team, player, reason, score, ts
+        )
+        VALUES (
+            $1, $2, $3, $4, $5,
+            NULLIF($6, ''), NULLIF($7, ''),
+            NULLIF($8, ''), $9, COALESCE($10::timestamptz, CURRENT_TIMESTAMP)
+        )
+        ON CONFLICT (event_id) DO NOTHING
+    `,
+        event.EventID,
+        event.MatchID,
+        *event.Seq,
+        string(event.Type),
+        *event.Minute,
+        event.Team,
+        event.Player,
+        event.Reason,
+        event.Score,
+        event.TS,
+    )
+
+    if err != nil {
+        return fmt.Errorf("save timeline event: %w", err)
+    }
+
+    return nil
 }
