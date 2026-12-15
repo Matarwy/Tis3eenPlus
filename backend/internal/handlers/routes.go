@@ -30,6 +30,7 @@ type eventRepository interface {
 
 type eventPublisher interface {
 	Publish(context.Context, models.Event) error
+	PublishBatch(context.Context, []models.Event) ([]error, error)
 }
 
 func RegisterRoutes(
@@ -48,7 +49,7 @@ func RegisterRoutes(
 	)
 	mux.HandleFunc("GET /api/v1/matches/{match_id}/events", unavailable)
 	mux.HandleFunc("POST /api/v1/events", ingestEvent(eventRepo, producer))
-	mux.HandleFunc("POST /api/v1/events/batch", unavailable)
+	mux.HandleFunc("POST /api/v1/events/batch", ingestEventBatch(eventRepo, producer))
 	mux.HandleFunc("GET /api/v1/stats", unavailable)
 }
 
@@ -205,83 +206,9 @@ func ingestEvent(repo eventRepository, producer eventPublisher) http.HandlerFunc
 			return
 		}
 
-		if event.Type == "" {
-			event.Type = models.EventScoreUpdate
-		}
-
-		event.Score = strings.TrimSpace(event.Score)
-		event.Team = strings.ToLower(strings.TrimSpace(event.Team))
-		event.Player = strings.TrimSpace(event.Player)
-		event.Reason = strings.TrimSpace(event.Reason)
-		if len(event.EventID) > 64 {
-			writeError(w, http.StatusUnprocessableEntity, "INVALID_EVENT", "event_id must not exceed 64 characters")
+		if validationErr := validateEvent(&event); validationErr != nil {
+			writeError(w, validationErr.status, validationErr.code, validationErr.message)
 			return
-		}
-
-		if event.MatchID <= 0 || event.Score == "" {
-			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "match_id and score are required")
-			return
-		}
-
-		if !scorePattern.MatchString(event.Score) {
-			writeError(w, http.StatusUnprocessableEntity, "INVALID_SCORE", "invalid score format")
-			return
-		}
-
-		if event.Minute == nil || *event.Minute < 0 || *event.Minute > 150 {
-			writeError(w, http.StatusUnprocessableEntity, "INVALID_MINUTE", "minute must be between 0 and 150")
-			return
-		}
-
-		validTypes := map[models.EventType]bool{
-			models.EventKickoff:     true,
-			models.EventGoal:        true,
-			models.EventYellowCard:  true,
-			models.EventRedCard:     true,
-			models.EventHalfTime:    true,
-			models.EventSecondHalf:  true,
-			models.EventFullTime:    true,
-			models.EventScoreUpdate: true,
-		}
-
-		if !validTypes[event.Type] {
-			writeError(w, http.StatusUnprocessableEntity, "INVALID_EVENT", "unknown event type")
-			return
-		}
-
-		needsPlayer := event.Type == models.EventGoal ||
-			event.Type == models.EventYellowCard ||
-			event.Type == models.EventRedCard
-
-		if needsPlayer {
-			if event.Team != "home" && event.Team != "away" {
-				writeError(w, http.StatusUnprocessableEntity, "INVALID_TEAM", "team must be home or away")
-				return
-			}
-
-			if event.Player == "" {
-				writeError(w, http.StatusUnprocessableEntity, "INVALID_EVENT", "player is required")
-				return
-			}
-		}
-
-		if event.Type == models.EventRedCard &&
-			event.Reason != "" &&
-			event.Reason != "STRAIGHT_RED" &&
-			event.Reason != "SECOND_YELLOW" {
-			writeError(w, http.StatusUnprocessableEntity, "INVALID_EVENT", "invalid red card reason")
-			return
-		}
-
-		if event.TS == "" {
-			event.TS = time.Now().UTC().Format(time.RFC3339Nano)
-		} else {
-			parsed, err := time.Parse(time.RFC3339Nano, event.TS)
-			if err != nil {
-				writeError(w, http.StatusUnprocessableEntity, "INVALID_EVENT", "invalid event timestamp")
-				return
-			}
-			event.TS = parsed.UTC().Format(time.RFC3339Nano)
 		}
 
 		seq, err := repo.PrepareEvent(r.Context(), event.MatchID, event.Seq)
@@ -318,6 +245,91 @@ func ingestEvent(repo eventRepository, producer eventPublisher) http.HandlerFunc
 			Status: "accepted",
 		})
 	}
+}
+
+type eventValidationError struct {
+	status  int
+	code    string
+	message string
+}
+
+func validateEvent(event *models.Event) *eventValidationError {
+	if event.Type == "" {
+		event.Type = models.EventScoreUpdate
+	}
+
+	event.Score = strings.TrimSpace(event.Score)
+	event.Team = strings.ToLower(strings.TrimSpace(event.Team))
+	event.Player = strings.TrimSpace(event.Player)
+	event.Reason = strings.TrimSpace(event.Reason)
+
+	if len(event.EventID) > 64 {
+		return &eventValidationError{
+			http.StatusUnprocessableEntity, "INVALID_EVENT", "event_id must not exceed 64 characters",
+		}
+	}
+	if event.MatchID <= 0 || event.Score == "" {
+		return &eventValidationError{
+			http.StatusBadRequest, "VALIDATION_ERROR", "match_id and score are required",
+		}
+	}
+	if !scorePattern.MatchString(event.Score) {
+		return &eventValidationError{
+			http.StatusUnprocessableEntity, "INVALID_SCORE", "invalid score format",
+		}
+	}
+	if event.Minute == nil || *event.Minute < 0 || *event.Minute > 150 {
+		return &eventValidationError{
+			http.StatusUnprocessableEntity, "INVALID_MINUTE", "minute must be between 0 and 150",
+		}
+	}
+
+	switch event.Type {
+	case models.EventKickoff, models.EventGoal, models.EventYellowCard, models.EventRedCard,
+		models.EventHalfTime, models.EventSecondHalf, models.EventFullTime, models.EventScoreUpdate:
+	default:
+		return &eventValidationError{
+			http.StatusUnprocessableEntity, "INVALID_EVENT", "unknown event type",
+		}
+	}
+
+	needsPlayer := event.Type == models.EventGoal ||
+		event.Type == models.EventYellowCard ||
+		event.Type == models.EventRedCard
+
+	if needsPlayer {
+		if event.Team != "home" && event.Team != "away" {
+			return &eventValidationError{
+				http.StatusUnprocessableEntity, "INVALID_TEAM", "team must be home or away",
+			}
+		}
+		if event.Player == "" {
+			return &eventValidationError{
+				http.StatusUnprocessableEntity, "INVALID_EVENT", "player is required",
+			}
+		}
+	}
+
+	if event.Type == models.EventRedCard && event.Reason != "" &&
+		event.Reason != "STRAIGHT_RED" && event.Reason != "SECOND_YELLOW" {
+		return &eventValidationError{
+			http.StatusUnprocessableEntity, "INVALID_EVENT", "invalid red card reason",
+		}
+	}
+
+	if event.TS == "" {
+		event.TS = time.Now().UTC().Format(time.RFC3339Nano)
+	} else {
+		parsed, err := time.Parse(time.RFC3339Nano, event.TS)
+		if err != nil {
+			return &eventValidationError{
+				http.StatusUnprocessableEntity, "INVALID_EVENT", "invalid event timestamp",
+			}
+		}
+		event.TS = parsed.UTC().Format(time.RFC3339Nano)
+	}
+
+	return nil
 }
 
 func parseStartTime(value string) (time.Time, error) {
