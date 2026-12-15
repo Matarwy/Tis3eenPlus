@@ -48,7 +48,7 @@ func RegisterRoutes(
 	)
 	mux.HandleFunc("GET /api/v1/matches/{match_id}/events", unavailable)
 	mux.HandleFunc("POST /api/v1/events", ingestEvent(eventRepo, producer))
-	mux.HandleFunc("POST /api/v1/events/batch", unavailable)
+	mux.HandleFunc("POST /api/v1/events/batch", ingestEventBatch)
 	mux.HandleFunc("GET /api/v1/stats", unavailable)
 }
 
