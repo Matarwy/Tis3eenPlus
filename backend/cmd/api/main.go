@@ -45,6 +45,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	handlers.RegisterRoutes(mux, matchRepo, matchRepo, matchRepo, producer, redisClient)
+	handlers.RegisterMatchRoutes(mux, matchRepo)
 	handlers.RegisterHealth(mux, health.FromConfig(cfg))
 
 	server := &http.Server{
