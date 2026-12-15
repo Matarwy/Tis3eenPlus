@@ -293,3 +293,55 @@ func (r *MatchRepository) SaveEvent(
 
 	return nil
 }
+
+// SaveSnapshot persists the latest Redis state without applying stale updates.
+func (r *MatchRepository) SaveSnapshot(
+	ctx context.Context,
+	match models.MatchView,
+) error {
+	_, err := r.pool.Exec(ctx, `
+		UPDATE matches
+		SET
+			score = CASE
+				WHEN $2 > score_seq THEN $3
+				ELSE score
+			END,
+			minute = CASE
+				WHEN $2 > score_seq THEN $4
+				ELSE minute
+			END,
+			score_seq = GREATEST(score_seq, $2),
+
+			status = CASE
+				WHEN $5 > status_seq THEN $6
+				ELSE status
+			END,
+			status_seq = GREATEST(status_seq, $5),
+
+			yellow_home = GREATEST(yellow_home, $7),
+			yellow_away = GREATEST(yellow_away, $8),
+			red_home = GREATEST(red_home, $9),
+			red_away = GREATEST(red_away, $10),
+
+			last_seq = GREATEST(last_seq, $11)
+		WHERE match_id = $1
+	`,
+		match.MatchID,
+		match.ScoreSeq,
+		match.Score,
+		match.Minute,
+		match.StatusSeq,
+		string(match.Status),
+		match.Cards.Home.Yellow,
+		match.Cards.Away.Yellow,
+		match.Cards.Home.Red,
+		match.Cards.Away.Red,
+		match.LastSeq,
+	)
+
+	if err != nil {
+		return fmt.Errorf("save match snapshot %d: %w", match.MatchID, err)
+	}
+
+	return nil
+}
