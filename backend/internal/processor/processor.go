@@ -13,14 +13,33 @@ import (
 type matchReader interface {
 	GetMatch(ctx context.Context, matchID int64) (models.MatchView, error)
 }
+type eventSaver interface {
+	SaveEvent(ctx context.Context, event models.Event) error
+}
 
 type RedisProcessor struct {
-	client  *goredis.Client
-	matches matchReader
+	client    *goredis.Client
+	matches   matchReader
+	coalescer *SnapshotCoalescer
+	events    eventSaver
 }
 
 func NewRedisProcessor(client *goredis.Client, matches matchReader) *RedisProcessor {
-	return &RedisProcessor{client: client, matches: matches}
+	p := &RedisProcessor{
+		client:  client,
+		matches: matches,
+	}
+
+	if saver, ok := matches.(eventSaver); ok {
+		p.events = saver
+	}
+
+	return p
+}
+func (p *RedisProcessor) SetSnapshotCoalescer(
+	coalescer *SnapshotCoalescer,
+) {
+	p.coalescer = coalescer
 }
 
 func (p *RedisProcessor) ProcessEvent(ctx context.Context, event models.Event) error {
@@ -74,18 +93,37 @@ func (p *RedisProcessor) ProcessEvent(ctx context.Context, event models.Event) e
 	}
 
 	err = apply()
-	if !errors.Is(err, errMatchStateMissing) || p.matches == nil {
-		return err
+	if errors.Is(err, errMatchStateMissing) && p.matches != nil {
+		match, loadErr := p.matches.GetMatch(ctx, event.MatchID)
+		if loadErr != nil {
+			return fmt.Errorf("load match %d for Redis initialization: %w", event.MatchID, loadErr)
+		}
+
+		if _, initErr := matchredis.InitializeMatchIfMissing(ctx, p.client, match); initErr != nil {
+			return initErr
+		}
+
+		err = apply()
 	}
 
-	match, err := p.matches.GetMatch(ctx, event.MatchID)
 	if err != nil {
-		return fmt.Errorf("load match %d for Redis initialization: %w", event.MatchID, err)
-	}
-
-	if _, err := matchredis.InitializeMatchIfMissing(ctx, p.client, match); err != nil {
 		return err
 	}
 
-	return apply()
+	if p.events != nil {
+		if err := p.events.SaveEvent(ctx, event); err != nil {
+			return err
+		}
+	}
+
+	if p.coalescer != nil {
+		snapshot, err := matchredis.GetMatchSnapshot(ctx, p.client, event.MatchID)
+		if err != nil {
+			return err
+		}
+
+		p.coalescer.Put(snapshot)
+	}
+
+	return nil
 }

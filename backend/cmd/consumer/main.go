@@ -51,6 +51,15 @@ func run() (runErr error) {
 	matchRepo := postgres.NewMatchRepository(pool)
 	eventProcessor := processor.NewRedisProcessor(redisClient, matchRepo)
 
+	coalescer := processor.NewSnapshotCoalescer(matchRepo, time.Second)
+	eventProcessor.SetSnapshotCoalescer(coalescer)
+
+	coalescerDone := make(chan struct{})
+	go func() {
+		defer close(coalescerDone)
+		coalescer.Run(ctx)
+	}()
+
 	reader := kafka.NewReader(cfg.KafkaBroker)
 	defer func() {
 		if err := reader.Close(); err != nil {
@@ -60,9 +69,21 @@ func run() (runErr error) {
 
 	log.Printf("Starting Kafka consumer on %s", cfg.KafkaBroker)
 	err = kafka.Run(ctx, reader, eventProcessor)
+
+	stop()
+	<-coalescerDone
+
+	flushCtx, cancelFlush := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelFlush()
+
+	if flushErr := coalescer.Flush(flushCtx); flushErr != nil {
+		err = errors.Join(err, fmt.Errorf("final snapshot flush: %w", flushErr))
+	}
+
 	if ctx.Err() == context.Canceled && errors.Is(err, context.Canceled) {
 		log.Print("Kafka consumer shutdown requested")
 		return nil
 	}
+
 	return err
 }

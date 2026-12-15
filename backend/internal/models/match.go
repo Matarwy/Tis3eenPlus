@@ -41,4 +41,6 @@ type MatchView struct {
 	Cards     MatchCards `json:"cards"`
 	UpdatedAt string     `json:"updated_at"`
 	LastSeq   int64      `json:"-"`
+	ScoreSeq  int64      `json:"-"`
+	StatusSeq int64      `json:"-"`
 }
