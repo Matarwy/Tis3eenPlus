@@ -30,6 +30,7 @@ type eventRepository interface {
 
 type eventPublisher interface {
 	Publish(context.Context, models.Event) error
+	PublishBatch(context.Context, []models.Event) ([]error, error)
 }
 
 func RegisterRoutes(
@@ -48,7 +49,7 @@ func RegisterRoutes(
 	)
 	mux.HandleFunc("GET /api/v1/matches/{match_id}/events", unavailable)
 	mux.HandleFunc("POST /api/v1/events", ingestEvent(eventRepo, producer))
-	mux.HandleFunc("POST /api/v1/events/batch", ingestEventBatch)
+	mux.HandleFunc("POST /api/v1/events/batch", ingestEventBatch(eventRepo, producer))
 	mux.HandleFunc("GET /api/v1/stats", unavailable)
 }
 

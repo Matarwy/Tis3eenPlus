@@ -3,6 +3,7 @@ package kafka
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -50,6 +51,38 @@ func (p *Producer) Publish(ctx context.Context, event models.Event) error {
 	}
 
 	return nil
+}
+
+// PublishBatch sends events together and returns any per-message write errors.
+func (p *Producer) PublishBatch(ctx context.Context, events []models.Event) ([]error, error) {
+	if len(events) == 0 {
+		return nil, nil
+	}
+
+	messages := make([]kafkago.Message, 0, len(events))
+	for _, event := range events {
+		value, err := json.Marshal(event)
+		if err != nil {
+			return nil, fmt.Errorf("marshal event: %w", err)
+		}
+
+		messages = append(messages, kafkago.Message{
+			Key:   []byte(strconv.FormatInt(event.MatchID, 10)),
+			Value: value,
+		})
+	}
+
+	err := p.writer.WriteMessages(ctx, messages...)
+	if err == nil {
+		return nil, nil
+	}
+
+	var writeErrors kafkago.WriteErrors
+	if errors.As(err, &writeErrors) {
+		return []error(writeErrors), nil
+	}
+
+	return nil, fmt.Errorf("publish batch to Kafka: %w", err)
 }
 
 // Close releases the Kafka writer resources.
