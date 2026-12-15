@@ -819,6 +819,9 @@ func TestGetMatchEventsAfterExpiration(t *testing.T) {
 
 	if !server.Exists("match:1001") || !server.Exists("match:1001:events") {
 		t.Fatal("expected Redis keys to be rebuilt after expiration")
+	}
+}
+
 type singleTestPublisher func(context.Context, models.Event) error
 
 func (f singleTestPublisher) Publish(
