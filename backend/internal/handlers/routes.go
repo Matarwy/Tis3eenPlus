@@ -24,6 +24,10 @@ type matchCreator interface {
 type matchReader interface {
 	GetMatch(context.Context, int64) (models.MatchView, error)
 }
+type timelineReader interface {
+	ListTimelineEvents(context.Context, int64) ([]models.TimelineEvent, error)
+}
+
 type eventRepository interface {
 	PrepareEvent(context.Context, int64, *int64) (int64, error)
 }
@@ -47,7 +51,15 @@ func RegisterRoutes(
 		"GET /api/v1/matches/{match_id}/score",
 		getMatchScore(reader, redisClient),
 	)
-	mux.HandleFunc("GET /api/v1/matches/{match_id}/events", unavailable)
+	timelineRepo, ok := reader.(timelineReader)
+	if ok && redisClient != nil {
+		mux.HandleFunc(
+			"GET /api/v1/matches/{match_id}/events",
+			getMatchEvents(reader, timelineRepo, redisClient),
+		)
+	} else {
+		mux.HandleFunc("GET /api/v1/matches/{match_id}/events", unavailable)
+	}
 	mux.HandleFunc("POST /api/v1/events", ingestEvent(eventRepo, producer))
 	mux.HandleFunc("POST /api/v1/events/batch", ingestEventBatch(eventRepo, producer))
 	mux.HandleFunc("GET /api/v1/stats", unavailable)

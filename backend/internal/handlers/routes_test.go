@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,10 @@ type fakeMatchReader struct {
 	err          error
 	callCount    int
 	beforeReturn func(context.Context, int64)
+
+	events          []models.TimelineEvent
+	eventsErr       error
+	eventsCallCount int
 }
 
 func (f *fakeMatchReader) GetMatch(
@@ -35,6 +40,14 @@ func (f *fakeMatchReader) GetMatch(
 	}
 
 	return f.match, f.err
+}
+
+func (f *fakeMatchReader) ListTimelineEvents(
+	ctx context.Context,
+	matchID int64,
+) ([]models.TimelineEvent, error) {
+	f.eventsCallCount++
+	return f.events, f.eventsErr
 }
 
 // createTestRedis creates a temporary Redis server for testing.
@@ -69,7 +82,23 @@ func sendScoreRequest(
 
 	return recorder
 }
+func sendTimelineRequest(
+	handler http.HandlerFunc,
+	path string,
+) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(
+		http.MethodGet,
+		path,
+		nil,
+	)
 
+	req.SetPathValue("match_id", "1001")
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, req)
+
+	return recorder
+}
 func TestGetMatchScoreCacheHit(t *testing.T) {
 	_, redisClient := createTestRedis(t)
 
@@ -102,6 +131,144 @@ func TestGetMatchScoreCacheHit(t *testing.T) {
 
 	if score.Score != "2-1" || score.Minute != 78 {
 		t.Fatalf("unexpected score response: %+v", score)
+	}
+}
+
+func TestGetMatchEventsCacheHit(t *testing.T) {
+	_, redisClient := createTestRedis(t)
+
+	ctx := context.Background()
+
+	repo := &fakeMatchReader{}
+
+	err := redisClient.HSet(ctx, "match:1001", map[string]interface{}{
+		"status": "LIVE",
+	}).Err()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	events := []models.TimelineEvent{
+		{
+			EventID: "event-1",
+			Seq:     1,
+			Type:    models.EventKickoff,
+			Minute:  0,
+			Score:   "0-0",
+			TS:      "2026-12-15T18:00:00Z",
+		},
+		{
+			EventID: "event-2",
+			Seq:     2,
+			Type:    models.EventGoal,
+			Minute:  15,
+			Score:   "1-0",
+			Team:    "home",
+			Player:  "Player A",
+			TS:      "2026-12-15T18:15:00Z",
+		},
+	}
+
+	for _, event := range events {
+		payload, err := json.Marshal(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := redisClient.RPush(ctx, "match:1001:events", string(payload)).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	recorder := sendTimelineRequest(
+		getMatchEvents(repo, repo, redisClient),
+		"/api/v1/matches/1001/events",
+	)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d: %s", recorder.Code, recorder.Body.String())
+	}
+
+	if repo.callCount != 0 {
+		t.Fatalf("expected no match database call, got %d", repo.callCount)
+	}
+
+	if repo.eventsCallCount != 0 {
+		t.Fatalf("expected no timeline database call, got %d", repo.eventsCallCount)
+	}
+
+	var response models.MatchTimelineResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+
+	if response.MatchID != 1001 {
+		t.Fatalf("expected match_id 1001, got %d", response.MatchID)
+	}
+
+	if len(response.Events) != 2 {
+		t.Fatalf("expected 2 events, got %d", len(response.Events))
+	}
+
+	if response.Events[0].Seq != 1 || response.Events[1].Seq != 2 {
+		t.Fatalf("events are not in sequence order: %+v", response.Events)
+	}
+}
+
+func TestGetMatchEventsAfterSeqAndLimit(t *testing.T) {
+	_, redisClient := createTestRedis(t)
+
+	ctx := context.Background()
+	repo := &fakeMatchReader{}
+
+	if err := redisClient.HSet(ctx, "match:1001", "status", "LIVE").Err(); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := int64(1); i <= 3; i++ {
+		event := models.TimelineEvent{
+			EventID: "event-" + strconv.FormatInt(i, 10),
+			Seq:     i,
+			Type:    models.EventGoal,
+			Minute:  int(i * 10),
+			Score:   "1-0",
+			TS:      "2026-12-15T18:00:00Z",
+		}
+
+		payload, err := json.Marshal(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := redisClient.RPush(ctx, "match:1001:events", string(payload)).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	recorder := sendTimelineRequest(
+		getMatchEvents(repo, repo, redisClient),
+		"/api/v1/matches/1001/events?after_seq=1&limit=1",
+	)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", recorder.Code)
+	}
+
+	var response models.MatchTimelineResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(response.Events) != 1 {
+		t.Fatalf("expected 1 event, got %d", len(response.Events))
+	}
+
+	if response.Events[0].Seq != 2 {
+		t.Fatalf("expected event seq 2, got %d", response.Events[0].Seq)
+	}
+
+	if repo.callCount != 0 || repo.eventsCallCount != 0 {
+		t.Fatal("expected cache hit without database calls")
 	}
 }
 
@@ -333,6 +500,325 @@ func TestGetMatchScoreLiveNoTTL(t *testing.T) {
 	}
 }
 
+func TestGetMatchEventsCacheMiss(t *testing.T) {
+	server, redisClient := createTestRedis(t)
+
+	repo := &fakeMatchReader{
+		match: models.MatchView{
+			ScoreView: models.ScoreView{
+				MatchID:  1001,
+				HomeTeam: "Barcelona",
+				AwayTeam: "Real Madrid",
+				Score:    "1-0",
+				Minute:   15,
+				Status:   models.StatusLive,
+			},
+			StartTime: "2026-12-15T18:00:00Z",
+			UpdatedAt: "2026-12-15T18:15:00Z",
+			LastSeq:   2,
+		},
+		events: []models.TimelineEvent{
+			{
+				EventID: "event-1",
+				Seq:     1,
+				Type:    models.EventKickoff,
+				Minute:  0,
+				Score:   "0-0",
+				TS:      "2026-12-15T18:00:00Z",
+			},
+			{
+				EventID: "event-2",
+				Seq:     2,
+				Type:    models.EventGoal,
+				Minute:  15,
+				Score:   "1-0",
+				Team:    "home",
+				Player:  "Player A",
+				TS:      "2026-12-15T18:15:00Z",
+			},
+		},
+	}
+
+	recorder := sendTimelineRequest(
+		getMatchEvents(repo, repo, redisClient),
+		"/api/v1/matches/1001/events",
+	)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d: %s", recorder.Code, recorder.Body.String())
+	}
+
+	if repo.callCount != 1 {
+		t.Fatalf("expected 1 match database call, got %d", repo.callCount)
+	}
+
+	if repo.eventsCallCount != 1 {
+		t.Fatalf("expected 1 timeline database call, got %d", repo.eventsCallCount)
+	}
+
+	var response models.MatchTimelineResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(response.Events) != 2 {
+		t.Fatalf("expected 2 events, got %d", len(response.Events))
+	}
+
+	if response.Events[0].Seq != 1 || response.Events[1].Seq != 2 {
+		t.Fatalf("unexpected event order: %+v", response.Events)
+	}
+
+	cachedEvents, err := redisClient.LRange(
+		context.Background(),
+		"match:1001:events",
+		0,
+		-1,
+	).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(cachedEvents) != 2 {
+		t.Fatalf("expected 2 cached events, got %d", len(cachedEvents))
+	}
+
+	if server.Exists("match:1001") == false {
+		t.Fatal("expected match hash to be initialized in Redis")
+	}
+}
+func TestGetMatchEventsEmptyTimeline(t *testing.T) {
+	_, redisClient := createTestRedis(t)
+
+	repo := &fakeMatchReader{
+		match: models.MatchView{
+			ScoreView: models.ScoreView{
+				MatchID: 1001,
+				Status:  models.StatusLive,
+			},
+		},
+		events: []models.TimelineEvent{},
+	}
+
+	recorder := sendTimelineRequest(
+		getMatchEvents(repo, repo, redisClient),
+		"/api/v1/matches/1001/events",
+	)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d: %s", recorder.Code, recorder.Body.String())
+	}
+
+	var response models.MatchTimelineResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+
+	if response.MatchID != 1001 {
+		t.Fatalf("expected match ID 1001, got %d", response.MatchID)
+	}
+
+	if len(response.Events) != 0 {
+		t.Fatalf("expected empty events, got %d", len(response.Events))
+	}
+}
+func TestGetMatchEventsNotFound(t *testing.T) {
+	_, redisClient := createTestRedis(t)
+
+	repo := &fakeMatchReader{
+		err: postgres.ErrMatchNotFound,
+	}
+
+	recorder := sendTimelineRequest(
+		getMatchEvents(repo, repo, redisClient),
+		"/api/v1/matches/1001/events",
+	)
+
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("expected status 404, got %d: %s", recorder.Code, recorder.Body.String())
+	}
+
+	if repo.callCount != 1 {
+		t.Fatalf("expected 1 match database call, got %d", repo.callCount)
+	}
+
+	if repo.eventsCallCount != 0 {
+		t.Fatalf("expected no timeline database calls, got %d", repo.eventsCallCount)
+	}
+}
+func TestGetMatchEventsDatabaseError(t *testing.T) {
+	_, redisClient := createTestRedis(t)
+
+	repo := &fakeMatchReader{
+		match: models.MatchView{
+			ScoreView: models.ScoreView{
+				MatchID: 1001,
+				Status:  models.StatusLive,
+			},
+		},
+		eventsErr: errors.New("database error"),
+	}
+
+	recorder := sendTimelineRequest(
+		getMatchEvents(repo, repo, redisClient),
+		"/api/v1/matches/1001/events",
+	)
+
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected status 503, got %d: %s", recorder.Code, recorder.Body.String())
+	}
+
+	if repo.eventsCallCount != 1 {
+		t.Fatalf("expected 1 timeline database call, got %d", repo.eventsCallCount)
+	}
+}
+func TestGetMatchEventsRedisUnavailable(t *testing.T) {
+	server, redisClient := createTestRedis(t)
+	server.Close()
+
+	repo := &fakeMatchReader{}
+
+	recorder := sendTimelineRequest(
+		getMatchEvents(repo, repo, redisClient),
+		"/api/v1/matches/1001/events",
+	)
+
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected status 503, got %d: %s", recorder.Code, recorder.Body.String())
+	}
+
+	if repo.callCount != 0 {
+		t.Fatalf("expected no database calls, got %d", repo.callCount)
+	}
+}
+func TestGetMatchEventsFinishedTTL(t *testing.T) {
+	server, redisClient := createTestRedis(t)
+
+	repo := &fakeMatchReader{
+		match: models.MatchView{
+			ScoreView: models.ScoreView{
+				MatchID: 1001,
+				Status:  models.StatusFinished,
+				Score:   "2-1",
+			},
+		},
+		events: []models.TimelineEvent{
+			{
+				EventID: "event-1",
+				Seq:     1,
+				Type:    models.EventKickoff,
+				Minute:  0,
+				Score:   "0-0",
+				TS:      "2026-12-15T18:00:00Z",
+			},
+		},
+	}
+	if err := redisClient.SAdd(
+		context.Background(),
+		"match:1001:seen",
+		"event-1",
+	).Err(); err != nil {
+		t.Fatal(err)
+	}
+
+	recorder := sendTimelineRequest(
+		getMatchEvents(repo, repo, redisClient),
+		"/api/v1/matches/1001/events",
+	)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d: %s", recorder.Code, recorder.Body.String())
+	}
+
+	for _, key := range []string{
+		"match:1001",
+		"match:1001:events",
+		"match:1001:seen",
+	} {
+		ttl := server.TTL(key)
+
+		if ttl <= 0 || ttl > 24*time.Hour {
+			t.Errorf("expected a positive TTL up to 24 hours for %s, got %v", key, ttl)
+		}
+	}
+}
+func TestGetMatchEventsAfterExpiration(t *testing.T) {
+	server, redisClient := createTestRedis(t)
+
+	repo := &fakeMatchReader{
+		match: models.MatchView{
+			ScoreView: models.ScoreView{
+				MatchID: 1001,
+				Status:  models.StatusFinished,
+				Score:   "2-1",
+			},
+		},
+		events: []models.TimelineEvent{
+			{
+				EventID: "event-1",
+				Seq:     1,
+				Type:    models.EventKickoff,
+				Minute:  0,
+				Score:   "0-0",
+				TS:      "2026-12-15T18:00:00Z",
+			},
+		},
+	}
+
+	handler := getMatchEvents(repo, repo, redisClient)
+
+	// First request: load data from PostgreSQL and cache it.
+	first := sendTimelineRequest(
+		handler,
+		"/api/v1/matches/1001/events",
+	)
+
+	if first.Code != http.StatusOK {
+		t.Fatalf("first request: expected 200, got %d: %s", first.Code, first.Body.String())
+	}
+
+	if repo.callCount != 1 || repo.eventsCallCount != 1 {
+		t.Fatalf("expected one database read, got match=%d events=%d",
+			repo.callCount, repo.eventsCallCount)
+	}
+
+	// Simulate the expiration of 24 hours.
+	server.FastForward(24 * time.Hour)
+
+	if server.Exists("match:1001") {
+		t.Fatal("expected match hash to expire")
+	}
+
+	if server.Exists("match:1001:events") {
+		t.Fatal("expected events list to expire")
+	}
+
+	// Second request: cache expired, so data should be loaded again.
+	second := sendTimelineRequest(
+		handler,
+		"/api/v1/matches/1001/events",
+	)
+
+	if second.Code != http.StatusOK {
+		t.Fatalf("second request: expected 200, got %d: %s", second.Code, second.Body.String())
+	}
+
+	if repo.callCount != 2 || repo.eventsCallCount != 2 {
+		t.Fatalf("expected two database reads after expiration, got match=%d events=%d",
+			repo.callCount, repo.eventsCallCount)
+	}
+
+	var response models.MatchTimelineResponse
+	if err := json.Unmarshal(second.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(response.Events) != 1 || response.Events[0].Seq != 1 {
+		t.Fatalf("expected event seq 1 after rebuild, got %+v", response.Events)
+	}
+
+	if !server.Exists("match:1001") || !server.Exists("match:1001:events") {
+		t.Fatal("expected Redis keys to be rebuilt after expiration")
 type singleTestPublisher func(context.Context, models.Event) error
 
 func (f singleTestPublisher) Publish(
