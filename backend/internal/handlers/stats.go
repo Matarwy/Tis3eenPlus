@@ -5,13 +5,23 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	rediskeys "github.com/Matarwy/Tis3eenPlus/backend/internal/redis"
 	goredis "github.com/redis/go-redis/v9"
 )
 
-func getStats(client *goredis.Client, startedAt time.Time) http.HandlerFunc {
+type matchCounter interface {
+	CountMatches(ctx context.Context) (int64, error)
+}
+
+func getStats(
+	client *goredis.Client,
+	startedAt time.Time,
+	requests *atomic.Int64,
+	matches matchCounter,
+) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if client == nil {
 			unavailable(w, r)
@@ -27,6 +37,21 @@ func getStats(client *goredis.Client, startedAt time.Time) http.HandlerFunc {
 			unavailable(w, r)
 			return
 		}
+
+		if matches != nil {
+			dbCtx, cancelDB := context.WithTimeout(r.Context(), 250*time.Millisecond)
+			defer cancelDB()
+
+			count, err := matches.CountMatches(dbCtx)
+			if err != nil {
+				log.Printf("count matches for stats: %v", err)
+				unavailable(w, r)
+				return
+			}
+			stats.Matches = count
+		}
+
+		stats.Requests = requests.Load()
 
 		stats.UptimeSec = time.Since(startedAt).Seconds()
 		if stats.UptimeSec > 0 {

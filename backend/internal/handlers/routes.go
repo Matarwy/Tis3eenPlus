@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
@@ -44,7 +45,9 @@ func RegisterRoutes(
 	eventRepo eventRepository,
 	producer eventPublisher,
 	redisClient *goredis.Client,
-) {
+) http.Handler {
+	var requests atomic.Int64
+
 	mux.HandleFunc("POST /api/v1/matches", createMatch(repo))
 
 	mux.HandleFunc(
@@ -62,7 +65,13 @@ func RegisterRoutes(
 	}
 	mux.HandleFunc("POST /api/v1/events", ingestEvent(eventRepo, producer, redisClient))
 	mux.HandleFunc("POST /api/v1/events/batch", ingestEventBatch(eventRepo, producer, redisClient))
-	mux.HandleFunc("GET /api/v1/stats", getStats(redisClient, time.Now()))
+	matches, _ := reader.(matchCounter)
+	mux.HandleFunc("GET /api/v1/stats", getStats(redisClient, time.Now(), &requests, matches))
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		mux.ServeHTTP(w, r)
+	})
 }
 
 func getMatchScore(repo matchReader, redisClient *goredis.Client) http.HandlerFunc {

@@ -8,6 +8,15 @@ import (
 	"testing"
 )
 
+type fakeStatsMatchReader struct {
+	fakeMatchReader
+	count int64
+}
+
+func (f *fakeStatsMatchReader) CountMatches(_ context.Context) (int64, error) {
+	return f.count, nil
+}
+
 func TestGetStatsReturnsEventCounters(t *testing.T) {
 	_, redisClient := createTestRedis(t)
 
@@ -25,12 +34,28 @@ func TestGetStatsReturnsEventCounters(t *testing.T) {
 		}
 	}
 
+	const matchCount int64 = 13
+	repo := &fakeStatsMatchReader{count: matchCount}
+
 	mux := http.NewServeMux()
-	RegisterRoutes(mux, nil, nil, nil, nil, redisClient)
+	handler := RegisterRoutes(mux, nil, repo, nil, nil, redisClient)
+	mux.HandleFunc("GET /test-request", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	firstReq := httptest.NewRequest(http.MethodGet, "/test-request", nil)
+	firstRec := httptest.NewRecorder()
+	handler.ServeHTTP(firstRec, firstReq)
+	if firstRec.Code != http.StatusNoContent {
+		t.Fatalf("first request status = %d, want %d", firstRec.Code, http.StatusNoContent)
+	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/stats", nil)
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
+	handler.ServeHTTP(rec, req)
+
+	want["requests"] = 2
+	want["matches"] = matchCount
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusOK, rec.Body.String())
