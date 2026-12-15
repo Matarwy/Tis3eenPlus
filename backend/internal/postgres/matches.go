@@ -294,6 +294,70 @@ func (r *MatchRepository) SaveEvent(
 	return nil
 }
 
+// ListTimelineEvents returns all timeline events for a match in sequence order.
+func (r *MatchRepository) ListTimelineEvents(
+	ctx context.Context,
+	matchID int64,
+) ([]models.TimelineEvent, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT event_id, seq, type, minute,
+		       score, team, player, reason, ts
+		FROM match_events
+		WHERE match_id = $1
+		ORDER BY seq ASC
+	`, matchID)
+	if err != nil {
+		return nil, fmt.Errorf("list timeline events: %w", err)
+	}
+	defer rows.Close()
+
+	events := make([]models.TimelineEvent, 0)
+
+	for rows.Next() {
+		var event models.TimelineEvent
+		var eventType string
+		var team, player, reason *string
+		var timestamp time.Time
+
+		err := rows.Scan(
+			&event.EventID,
+			&event.Seq,
+			&eventType,
+			&event.Minute,
+			&event.Score,
+			&team,
+			&player,
+			&reason,
+			&timestamp,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("scan timeline event: %w", err)
+		}
+
+		event.Type = models.EventType(eventType)
+
+		if team != nil {
+			event.Team = *team
+		}
+		if player != nil {
+			event.Player = *player
+		}
+		if reason != nil {
+			event.Reason = *reason
+		}
+
+		event.TS = timestamp.UTC().Format(time.RFC3339Nano)
+
+		events = append(events, event)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate timeline events: %w", err)
+	}
+
+	return events, nil
+}
+
 // SaveSnapshot persists the latest Redis state without applying stale updates.
 func (r *MatchRepository) SaveSnapshot(
 	ctx context.Context,
