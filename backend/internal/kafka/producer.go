@@ -14,8 +14,13 @@ import (
 
 const EventTopic = "match_updates"
 
+type messageWriter interface {
+	WriteMessages(context.Context, ...kafkago.Message) error
+	Close() error
+}
+
 type Producer struct {
-	writer *kafkago.Writer
+	writer messageWriter
 }
 
 // NewProducer creates a Kafka writer using the configured broker
