@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -818,5 +819,139 @@ func TestGetMatchEventsAfterExpiration(t *testing.T) {
 
 	if !server.Exists("match:1001") || !server.Exists("match:1001:events") {
 		t.Fatal("expected Redis keys to be rebuilt after expiration")
+type singleTestPublisher func(context.Context, models.Event) error
+
+func (f singleTestPublisher) Publish(
+	ctx context.Context,
+	event models.Event,
+) error {
+	return f(ctx, event)
+}
+
+func (f singleTestPublisher) PublishBatch(
+	context.Context,
+	[]models.Event,
+) ([]error, error) {
+	return nil, errors.New("unexpected batch publishing")
+
+}
+
+func TestIngestEventAcceptsValidEvent(t *testing.T) {
+	repoCalls := 0
+	repo := batchTestRepository(func(
+		_ context.Context,
+		matchID int64,
+		seq *int64,
+	) (int64, error) {
+		repoCalls++
+		if matchID != 1001 {
+			t.Fatalf("matchID = %d, want 1001", matchID)
+		}
+		if seq != nil {
+			t.Fatalf("expected nil sequence, got %d", *seq)
+		}
+		return 7, nil
+	})
+
+	publishCalls := 0
+	producer := singleTestPublisher(func(
+		_ context.Context,
+		event models.Event,
+	) error {
+		publishCalls++
+
+		if event.MatchID != 1001 ||
+			event.Score != "2-1" ||
+			event.Minute == nil ||
+			*event.Minute != 75 {
+			t.Fatalf("unexpected published event: %+v", event)
+		}
+		if event.Seq == nil || *event.Seq != 7 {
+			t.Fatalf("sequence = %v, want 7", event.Seq)
+		}
+		if event.EventID != "1001-7" {
+			t.Fatalf("event ID = %q, want 1001-7", event.EventID)
+		}
+		if event.Type != models.EventScoreUpdate {
+			t.Fatalf("event type = %q, want SCORE_UPDATE", event.Type)
+		}
+		return nil
+	})
+
+	mux := http.NewServeMux()
+	RegisterRoutes(mux, nil, nil, repo, producer, nil)
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/events",
+		strings.NewReader(`{"match_id":1001,"score":"2-1","minute":75}`),
+	)
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202; body = %s", rec.Code, rec.Body.String())
+	}
+	if repoCalls != 1 || publishCalls != 1 {
+		t.Fatalf("repo calls = %d, publish calls = %d; want 1 each",
+			repoCalls, publishCalls)
+	}
+
+	var response models.AcceptEventResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Status != "accepted" {
+		t.Fatalf("response status = %q, want accepted", response.Status)
+	}
+}
+func TestIngestEventRejectsInvalidScore(t *testing.T) {
+	repoCalls := 0
+	repo := batchTestRepository(func(
+		context.Context,
+		int64,
+		*int64,
+	) (int64, error) {
+		repoCalls++
+		return 1, nil
+	})
+
+	publishCalls := 0
+	producer := singleTestPublisher(func(
+		context.Context,
+		models.Event,
+	) error {
+		publishCalls++
+		return nil
+	})
+
+	mux := http.NewServeMux()
+	RegisterRoutes(mux, nil, nil, repo, producer, nil)
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/events",
+		strings.NewReader(`{"match_id":1001,"score":"invalid","minute":75}`),
+	)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422; body = %s", rec.Code, rec.Body.String())
+	}
+
+	var response models.ErrorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != "INVALID_SCORE" {
+		t.Fatalf("error code = %q, want INVALID_SCORE", response.Code)
+	}
+	if repoCalls != 0 || publishCalls != 0 {
+		t.Fatalf("repo calls = %d, publish calls = %d; want 0",
+			repoCalls, publishCalls)
 	}
 }
