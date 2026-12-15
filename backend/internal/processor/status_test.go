@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -42,6 +43,11 @@ func TestUpdateStatusUsesIndependentSequence(t *testing.T) {
 		defer cancel()
 		if err := client.Del(cleanupCtx, key).Err(); err != nil {
 			t.Errorf("delete test key: %v", err)
+		}
+		if err := client.SRem(
+			cleanupCtx, matchredis.MatchesLiveKey(), strconv.FormatInt(matchID, 10),
+		).Err(); err != nil {
+			t.Errorf("remove test match from live set: %v", err)
 		}
 	})
 
@@ -93,5 +99,99 @@ func TestUpdateStatusUsesIndependentSequence(t *testing.T) {
 
 	if !maps.Equal(got, want) {
 		t.Fatalf("match state after combined update = %v, want %v", got, want)
+	}
+}
+
+func TestFullTimeUpdatesLiveMembershipAndExpiry(t *testing.T) {
+	addr := os.Getenv("REDIS_TEST_ADDR")
+	if addr == "" {
+		t.Skip("set REDIS_TEST_ADDR to run against local Redis")
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	client, err := matchredis.NewClient(ctx, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+
+	matchID := time.Now().UnixNano()
+	member := strconv.FormatInt(matchID, 10)
+	liveKey := matchredis.MatchesLiveKey()
+	key := matchredis.MatchKey(matchID)
+	keys := []string{
+		key,
+		matchredis.MatchEventsKey(matchID),
+		matchredis.MatchSeenKey(matchID),
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := client.Del(ctx, keys...).Err(); err != nil {
+			t.Errorf("delete test keys: %v", err)
+		}
+		if err := client.SRem(ctx, liveKey, member).Err(); err != nil {
+			t.Errorf("remove test match from live set: %v", err)
+		}
+	})
+
+	if err := client.HSet(ctx, key,
+		"score", "0-0", "minute", "0", "last_seq", "0",
+		"status", string(models.StatusScheduled), "status_seq", "0",
+	).Err(); err != nil {
+		t.Fatal(err)
+	}
+
+	processor := NewRedisProcessor(client, nil)
+	deliver := func(eventType models.EventType, eventID string, seq int64, minute int) {
+		t.Helper()
+		err := processor.ProcessEvent(ctx, models.Event{
+			MatchID: matchID, Type: eventType, EventID: eventID,
+			Seq: &seq, Minute: &minute, Score: "0-0",
+		})
+		if err != nil {
+			t.Fatalf("process %s at seq %d: %v", eventType, seq, err)
+		}
+	}
+	assertStatus := func(wantStatus models.MatchStatus, wantSeq string, wantLive bool) {
+		t.Helper()
+		state, err := client.HGetAll(ctx, key).Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		live, err := client.SIsMember(ctx, liveKey, member).Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state["status"] != string(wantStatus) ||
+			state["status_seq"] != wantSeq || live != wantLive {
+			t.Fatalf("status=%q status_seq=%q live=%v, want %q %s %v",
+				state["status"], state["status_seq"], live, wantStatus, wantSeq, wantLive)
+		}
+	}
+
+	deliver(models.EventKickoff, "kickoff-2", 2, 0)
+	assertStatus(models.StatusLive, "2", true)
+
+	deliver(models.EventFullTime, "old-full-time-1", 1, 90)
+	assertStatus(models.StatusLive, "2", true)
+	for _, redisKey := range keys {
+		ttl, err := client.PTTL(ctx, redisKey).Result()
+		if err != nil || ttl != -1 {
+			t.Fatalf("after stale FULL_TIME, %s TTL = %v, err = %v; want no expiry",
+				redisKey, ttl, err)
+		}
+	}
+
+	deliver(models.EventFullTime, "full-time-3", 3, 90)
+	assertStatus(models.StatusFinished, "3", false)
+	for _, redisKey := range keys {
+		ttl, err := client.PTTL(ctx, redisKey).Result()
+		if err != nil || ttl < 24*time.Hour-time.Minute || ttl > 24*time.Hour {
+			t.Fatalf("after accepted FULL_TIME, %s TTL = %v, err = %v; want about 24h",
+				redisKey, ttl, err)
+		}
 	}
 }

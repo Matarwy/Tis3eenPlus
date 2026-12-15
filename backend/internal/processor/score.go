@@ -72,15 +72,19 @@ if ARGV[5] == "1" then
     end
 end
 
-if ARGV[4] ~= "" then
+local statusApplied = false
+local nextStatus = ARGV[4]
+
+if nextStatus ~= "" then
     local last = redis.call("HGET", key, "status_seq") or "0"
     if isNewerSequence(incoming, last) then
-        redis.call("HSET", key, "status", ARGV[4], "status_seq", incoming)
+        redis.call("HSET", key, "status", nextStatus, "status_seq", incoming)
+        statusApplied = true
         applied = 1
     end
 end
 
-for i = 8, #ARGV do
+for i = 9, #ARGV do
     redis.call("HINCRBY", key, ARGV[i], 1)
     applied = 1
 end
@@ -96,6 +100,29 @@ end
 
 if eventID ~= "" then
     redis.call("SADD", KEYS[2], eventID)
+end
+
+if statusApplied then
+    local matchID = ARGV[8]
+    if nextStatus == "LIVE" or nextStatus == "HALF_TIME" then
+        redis.call("SADD", KEYS[4], matchID)
+    else
+        redis.call("SREM", KEYS[4], matchID)
+    end
+
+    for i = 1, 3 do
+        if nextStatus == "FINISHED" then
+            redis.call("EXPIRE", KEYS[i], 86400)
+        else
+            redis.call("PERSIST", KEYS[i])
+        end
+    end
+elseif eventID ~= "" then
+    local ttl = redis.call("PTTL", key)
+    if ttl > 0 then
+        redis.call("PEXPIRE", KEYS[2], ttl)
+        redis.call("PEXPIRE", KEYS[3], ttl)
+    end
 end
 
 return applied
@@ -139,7 +166,7 @@ func updateMatchState(
 
 	args := []any{
 		strconv.FormatInt(seq, 10), score, minute, string(status), writeScore,
-		eventID, timelineJSON,
+		eventID, timelineJSON, strconv.FormatInt(matchID, 10),
 	}
 
 	for _, field := range cardFields {
@@ -151,6 +178,7 @@ func updateMatchState(
 			matchredis.MatchKey(matchID),
 			matchredis.MatchSeenKey(matchID),
 			matchredis.MatchEventsKey(matchID),
+			matchredis.MatchesLiveKey(),
 		},
 		args...,
 	).Int()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -34,6 +35,11 @@ func TestUpdateMatchStateRejectsDuplicateEventID(t *testing.T) {
 		defer cancel()
 		if err := client.Del(cleanupCtx, key, seenKey).Err(); err != nil {
 			t.Errorf("delete test keys: %v", err)
+		}
+		if err := client.SRem(
+			cleanupCtx, matchredis.MatchesLiveKey(), strconv.FormatInt(matchID, 10),
+		).Err(); err != nil {
+			t.Errorf("remove test match from live set: %v", err)
 		}
 	})
 
