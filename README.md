@@ -110,21 +110,32 @@ In another terminal, check route registration:
 curl -i http://localhost:8000/api/v1/health
 ```
 
-`GET /api/v1/health` checks PostgreSQL, Redis and Kafka (2 s timeout) and
-returns `200`, or `503` with code `UNAVAILABLE` naming the unavailable
-dependencies. The other eight routes currently return a placeholder `503` JSON
-response with code `UNAVAILABLE`.
+`GET /api/v1/health` checks PostgreSQL, Redis, and Kafka and returns `200`
+when they are reachable or `503` with code `UNAVAILABLE` when a dependency
+check fails. Match creation, live score reads, and single-event ingestion
+are also implemented. The remaining five API routes return `503` with
+code `UNAVAILABLE`.
 
-From `backend/`, run the consumer entry point:
+From `backend/`, run the consumer:
 
 ```sh
 go run ./cmd/consumer
 ```
 
 The consumer reads from `match_updates` using the `score-consumer` group.
-Press `Ctrl+C` to stop it and close the Kafka reader. The current entry
-point uses a placeholder processor that returns an error when it receives
-an event, leaving that record's offset uncommitted.
+Run it with Kafka, Redis, and PostgreSQL available and the database
+migrations applied. If a match is missing from Redis, the consumer loads
+its initial state from PostgreSQL before applying the event.
+
+The consumer updates Redis match state and the event timeline atomically.
+It commits Kafka offsets after successful processing. Press `Ctrl+C` to
+stop the consumer and close its connections.
+
+To run the Redis processor integration tests from `backend/`:
+
+```sh
+REDIS_TEST_ADDR=localhost:6379 go test -mod=readonly ./internal/processor -count=1 -v
+```
 
 To verify offset commits with a test processor against local Kafka,
 run this command from `backend/` with the Compose broker running:
