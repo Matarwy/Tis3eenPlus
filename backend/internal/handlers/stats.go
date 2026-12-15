@@ -11,7 +11,7 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
-func getStats(client *goredis.Client) http.HandlerFunc {
+func getStats(client *goredis.Client, startedAt time.Time) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if client == nil {
 			unavailable(w, r)
@@ -26,6 +26,11 @@ func getStats(client *goredis.Client) http.HandlerFunc {
 			log.Printf("read event counters: %v", err)
 			unavailable(w, r)
 			return
+		}
+
+		stats.UptimeSec = time.Since(startedAt).Seconds()
+		if stats.UptimeSec > 0 {
+			stats.EventsPerSec = float64(stats.EventsReceived) / stats.UptimeSec
 		}
 
 		w.Header().Set("Content-Type", "application/json")

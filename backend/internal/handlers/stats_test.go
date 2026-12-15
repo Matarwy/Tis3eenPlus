@@ -51,4 +51,21 @@ func TestGetStatsReturnsEventCounters(t *testing.T) {
 			t.Errorf("%s = %d, want %d", field, actual, expected)
 		}
 	}
+
+	var uptimeSec float64
+	if err := json.Unmarshal(got["uptime_sec"], &uptimeSec); err != nil {
+		t.Fatalf("decode uptime_sec: %v", err)
+	}
+	if uptimeSec <= 0 {
+		t.Fatalf("uptime_sec = %v, want a positive duration", uptimeSec)
+	}
+
+	var eventsPerSec float64
+	if err := json.Unmarshal(got["events_per_sec"], &eventsPerSec); err != nil {
+		t.Fatalf("decode events_per_sec: %v", err)
+	}
+	wantRate := float64(want["events_received"]) / uptimeSec
+	if eventsPerSec != wantRate {
+		t.Errorf("events_per_sec = %v, want %v", eventsPerSec, wantRate)
+	}
 }
