@@ -59,3 +59,32 @@ func TestIngestEventBatchRequest(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateBatchEventsPreservesIndexes(t *testing.T) {
+	rawEvents := []json.RawMessage{
+		json.RawMessage(`{"match_id":1001,"score":"1-0","minute":0}`),
+		json.RawMessage(`{"match_id":1001,"score":"bad-score","minute":10}`),
+		json.RawMessage(`null`),
+		json.RawMessage(`{"match_id":1002,"score":"2-1","minute":78}`),
+	}
+
+	results := validateBatchEvents(rawEvents)
+	if len(results) != len(rawEvents) {
+		t.Fatalf("got %d results, want %d", len(results), len(rawEvents))
+	}
+
+	wantCodes := []string{"", "INVALID_SCORE", "INVALID_JSON", ""}
+	for index, want := range wantCodes {
+		if got := results[index].code; got != want {
+			t.Errorf("index %d: code = %q, want %q", index, got, want)
+		}
+	}
+
+	first := results[0].event
+	if first.Type != models.EventScoreUpdate || first.Minute == nil || *first.Minute != 0 {
+		t.Fatalf("unexpected normalized event at index 0: %+v", first)
+	}
+	if last := results[3].event; last.MatchID != 1002 || last.Score != "2-1" {
+		t.Fatalf("unexpected event at original index 3: %+v", last)
+	}
+}
