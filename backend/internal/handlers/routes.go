@@ -62,7 +62,7 @@ func RegisterRoutes(
 	}
 	mux.HandleFunc("POST /api/v1/events", ingestEvent(eventRepo, producer, redisClient))
 	mux.HandleFunc("POST /api/v1/events/batch", ingestEventBatch(eventRepo, producer, redisClient))
-	mux.HandleFunc("GET /api/v1/stats", unavailable)
+	mux.HandleFunc("GET /api/v1/stats", getStats(redisClient))
 }
 
 func getMatchScore(repo matchReader, redisClient *goredis.Client) http.HandlerFunc {

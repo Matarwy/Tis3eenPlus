@@ -3,7 +3,9 @@ package redis
 import (
 	"context"
 	"fmt"
+	"strconv"
 
+	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -38,4 +40,38 @@ func RecordProcessing(ctx context.Context, client *goredis.Client, counter strin
 		return fmt.Errorf("record processing counter %s: %w", counter, err)
 	}
 	return nil
+}
+
+func ReadEventCounters(ctx context.Context, client *goredis.Client) (models.StatsResponse, error) {
+	values, err := client.HGetAll(ctx, statsKey).Result()
+	if err != nil {
+		return models.StatsResponse{}, fmt.Errorf("read event counters: %w", err)
+	}
+
+	var stats models.StatsResponse
+	counters := []struct {
+		field string
+		dest  *int64
+	}{
+		{"events_received", &stats.EventsReceived},
+		{"events_applied", &stats.EventsApplied},
+		{"events_stale", &stats.EventsStale},
+		{"events_duplicate", &stats.EventsDuplicate},
+		{"events_rejected", &stats.EventsRejected},
+	}
+
+	for _, counter := range counters {
+		raw, ok := values[counter.field]
+		if !ok {
+			continue
+		}
+
+		value, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return models.StatsResponse{}, fmt.Errorf("parse counter %s: %w", counter.field, err)
+		}
+		*counter.dest = value
+	}
+
+	return stats, nil
 }
