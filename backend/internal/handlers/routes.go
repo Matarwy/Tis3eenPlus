@@ -42,8 +42,6 @@ func RegisterRoutes(
 ) {
 	mux.HandleFunc("POST /api/v1/matches", createMatch(repo))
 
-	mux.HandleFunc("GET /api/v1/matches", unavailable)
-    mux.HandleFunc("GET /api/v1/matches/{match_id}", unavailable)
 	mux.HandleFunc(
 		"GET /api/v1/matches/{match_id}/score",
 		getMatchScore(reader, redisClient),
