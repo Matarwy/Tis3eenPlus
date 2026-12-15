@@ -32,3 +32,10 @@ func RecordIngestion(
 	}
 	return nil
 }
+
+func RecordProcessing(ctx context.Context, client *goredis.Client, counter string) error {
+	if err := client.HIncrBy(ctx, statsKey, counter, 1).Err(); err != nil {
+		return fmt.Errorf("record processing counter %s: %w", counter, err)
+	}
+	return nil
+}
