@@ -162,8 +162,9 @@ func TestIngestEventBatchMixedResults(t *testing.T) {
 		return []error{errors.New("Kafka write failed"), nil}, nil
 	})
 
+	_, redisClient := createTestRedis(t)
 	mux := http.NewServeMux()
-	RegisterRoutes(mux, nil, nil, repo, producer, nil)
+	RegisterRoutes(mux, nil, nil, repo, producer, redisClient)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/events/batch", strings.NewReader(`{
 		"events": [
@@ -200,6 +201,7 @@ func TestIngestEventBatchMixedResults(t *testing.T) {
 		t.Fatalf("unexpected batch response: %+v, want 1 accepted, 3 rejected, errors %v",
 			got, wantErrors)
 	}
+	assertIngestionCounters(t, redisClient, "1", "3")
 }
 
 func TestIngestEventBatchAcceptsAllValidEvents(t *testing.T) {
