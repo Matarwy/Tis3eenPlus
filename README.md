@@ -112,9 +112,9 @@ curl -i http://localhost:8000/api/v1/health
 
 `GET /api/v1/health` checks PostgreSQL, Redis, and Kafka and returns `200`
 when they are reachable or `503` with code `UNAVAILABLE` when a dependency
-check fails. Match creation, live score reads, and single-event ingestion
-are also implemented. The remaining five API routes return `503` with
-code `UNAVAILABLE`.
+check fails. Match creation, match listing and details, live score reads, and single
+and batch event ingestion are implemented. The timeline and statistics
+endpoints currently return `503` with code `UNAVAILABLE`.
 
 From `backend/`, run the consumer:
 

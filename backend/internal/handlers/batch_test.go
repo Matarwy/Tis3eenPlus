@@ -201,3 +201,77 @@ func TestIngestEventBatchMixedResults(t *testing.T) {
 			got, wantErrors)
 	}
 }
+
+func TestIngestEventBatchAcceptsAllValidEvents(t *testing.T) {
+	var prepared []int64
+	repo := batchTestRepository(func(_ context.Context, id int64, seq *int64) (int64, error) {
+		prepared = append(prepared, id)
+
+		switch id {
+		case 1001:
+			if seq != nil {
+				t.Fatalf("expected no requested sequence for match 1001, got %v", seq)
+			}
+			return 1, nil
+		case 1003:
+			if seq == nil || *seq != 12 {
+				t.Fatalf("expected requested sequence 12 for match 1003, got %v", seq)
+			}
+			return 12, nil
+		default:
+			t.Fatalf("unexpected match sent for preparation: %d", id)
+			return 0, nil
+		}
+	})
+
+	publishCalls := 0
+	producer := batchTestPublisher(func(_ context.Context, events []models.Event) ([]error, error) {
+		publishCalls++
+		if len(events) != 2 {
+			t.Fatalf("publisher received %d events, want 2", len(events))
+		}
+
+		first, second := events[0], events[1]
+		if first.MatchID != 1001 || first.Seq == nil || *first.Seq != 1 ||
+			first.EventID != "1001-1" || first.Type != models.EventScoreUpdate {
+			t.Fatalf("unexpected first published event: %+v", first)
+		}
+		if second.MatchID != 1003 || second.Seq == nil || *second.Seq != 12 ||
+			second.EventID != "goal-1003-12" || second.Type != models.EventGoal {
+			t.Fatalf("unexpected second published event: %+v", second)
+		}
+
+		return nil, nil
+	})
+
+	mux := http.NewServeMux()
+	RegisterRoutes(mux, nil, nil, repo, producer, nil)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/events/batch", strings.NewReader(`{
+		"events": [
+			{"match_id":1001,"score":"1-0","minute":20},
+			{"match_id":1003,"type":"GOAL","event_id":"goal-1003-12",
+			 "seq":12,"score":"2-1","minute":40,"team":"home","player":"Test Player"}
+		]
+	}`))
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202; body = %s", rec.Code, rec.Body.String())
+	}
+	if !slices.Equal(prepared, []int64{1001, 1003}) || publishCalls != 1 {
+		t.Fatalf("prepared matches = %v, publish calls = %d", prepared, publishCalls)
+	}
+
+	var got models.AcceptBatchResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "accepted" || got.Accepted != 2 || got.Rejected != 0 ||
+		got.Errors == nil || len(got.Errors) != 0 {
+		t.Fatalf("response = %s, want 2 accepted, 0 rejected, and errors: []", rec.Body.String())
+	}
+}
