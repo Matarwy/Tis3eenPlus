@@ -44,11 +44,9 @@ func main() {
 	}()
 
 	mux := http.NewServeMux()
-
-	handlers.RegisterRoutes(mux, matchRepo)
+	handlers.RegisterRoutes(mux, matchRepo, matchRepo, matchRepo, producer, redisClient)
 	handlers.RegisterHealth(mux, health.FromConfig(cfg))
 
-	handlers.RegisterRoutes(mux, matchRepo, matchRepo, matchRepo, producer, redisClient)
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           mux,

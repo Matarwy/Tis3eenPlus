@@ -8,17 +8,14 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/config"
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/kafka"
-	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
+	"github.com/Matarwy/Tis3eenPlus/backend/internal/postgres"
+	"github.com/Matarwy/Tis3eenPlus/backend/internal/processor"
+	matchredis "github.com/Matarwy/Tis3eenPlus/backend/internal/redis"
 )
-
-type pendingProcessor struct{}
-
-func (pendingProcessor) ProcessEvent(_ context.Context, _ models.Event) error {
-	return errors.New("event processor is not configured")
-}
 
 func main() {
 	if err := run(); err != nil {
@@ -31,6 +28,29 @@ func run() (runErr error) {
 	defer stop()
 
 	cfg := config.Load()
+	startupCtx, cancelStartup := context.WithTimeout(ctx, 10*time.Second)
+	defer cancelStartup()
+
+	pool, err := postgres.NewPool(startupCtx, cfg.PostgresDSN)
+	if err != nil {
+		return fmt.Errorf("connect consumer to PostgreSQL: %w", err)
+	}
+	defer pool.Close()
+
+	redisClient, err := matchredis.NewClient(startupCtx, cfg.RedisAddr)
+	if err != nil {
+		return fmt.Errorf("connect consumer to Redis: %w", err)
+	}
+	defer func() {
+		if err := redisClient.Close(); err != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("close consumer Redis client: %w", err))
+		}
+	}()
+	cancelStartup()
+
+	matchRepo := postgres.NewMatchRepository(pool)
+	eventProcessor := processor.NewRedisProcessor(redisClient, matchRepo)
+
 	reader := kafka.NewReader(cfg.KafkaBroker)
 	defer func() {
 		if err := reader.Close(); err != nil {
@@ -39,7 +59,7 @@ func run() (runErr error) {
 	}()
 
 	log.Printf("Starting Kafka consumer on %s", cfg.KafkaBroker)
-	err := kafka.Run(ctx, reader, pendingProcessor{})
+	err = kafka.Run(ctx, reader, eventProcessor)
 	if ctx.Err() == context.Canceled && errors.Is(err, context.Canceled) {
 		log.Print("Kafka consumer shutdown requested")
 		return nil

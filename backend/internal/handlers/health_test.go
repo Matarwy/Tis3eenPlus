@@ -112,7 +112,7 @@ func TestHealthIsBoundedByTheTimeout(t *testing.T) {
 
 func TestRegisterHealth(t *testing.T) {
 	mux := http.NewServeMux()
-	RegisterRoutes(mux, nil) // would panic if it also registered GET /api/v1/health
+	RegisterRoutes(mux, nil, nil, nil, nil, nil) // would panic if it also registered GET /api/v1/health
 	RegisterHealth(mux, []health.Checker{upChecker("redis")})
 
 	if rec := get(t, mux, http.MethodGet); rec.Code != http.StatusOK {
