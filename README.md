@@ -149,6 +149,37 @@ KAFKA_TEST_BROKER=localhost:9092 \
 The test uses a temporary topic and a separate consumer group. It queries
 Kafka for the committed offset after successful processing.
 
+### Stats performance baseline
+
+Measured on commit `5967f70` in Ubuntu on WSL with Go 1.27.3,
+Docker Compose 5.8.1, Kafka 4.1.1, Redis 8 and PostgreSQL 17.
+WSL reported 16 logical CPUs and 7.4 GiB RAM.
+
+Each run used a new match, one reused HTTP connection and concurrency 1.
+The workload sent 100 sequential `SCORE_UPDATE` requests to
+`POST /api/v1/events`, waited for the consumer to apply all 100 events,
+then made 10 warm-up reads and timed 100 requests to
+`GET /api/v1/matches/{id}/score` with a warm Redis cache.
+
+| Run | Ingest p50 (ms) | Ingest p95 (ms) | Ingest req/s | Score p50 (ms) | Score p95 (ms) | Score req/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 9.894 | 14.018 | 92.82 | 0.622 | 1.032 | 1461.60 |
+| 2 | 9.394 | 10.439 | 103.86 | 0.557 | 0.786 | 1677.13 |
+| 3 | 9.438 | 10.565 | 101.12 | 0.563 | 0.789 | 1680.45 |
+
+```bash
+for run in 1 2 3; do
+  out=$(mktemp -d "/tmp/tis3een-51-run-$run.XXXXXX")
+  python3 scripts/stats_baseline.py "$out" || break
+done
+```
+
+Ingestion latency includes reading the full HTTP `202` response.
+Consumer catch-up was verified separately and excluded from timing.
+Each run recorded 100 received and 100 applied events, with zero
+additional duplicates, stale events or rejections. The final score
+was `2-0` at minute `100` in all three runs.
+
 ## First milestone
 
 1. Create a match with `POST /api/v1/matches`.
