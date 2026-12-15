@@ -10,11 +10,12 @@ import (
 
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/postgres"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 const maxBatchEvents = 5000
 
-func ingestEventBatch(repo eventRepository, producer eventPublisher) http.HandlerFunc {
+func ingestEventBatch(repo eventRepository, producer eventPublisher, redisClient *goredis.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var batch struct {
 			Events []json.RawMessage `json:"events"`
@@ -45,6 +46,13 @@ func ingestEventBatch(repo eventRepository, producer eventPublisher) http.Handle
 		}
 
 		ctx := r.Context()
+
+		var published, rejected int64
+
+		defer func() {
+			recordIngestion(ctx, redisClient, published, rejected)
+		}()
+
 		results := validateBatchEvents(batch.Events)
 		events := make([]models.Event, 0, len(results))
 		indexes := make([]int, 0, len(results))
@@ -52,6 +60,7 @@ func ingestEventBatch(repo eventRepository, producer eventPublisher) http.Handle
 		for index := range results {
 			item := &results[index]
 			if item.code != "" {
+				rejected++
 				continue
 			}
 
@@ -60,9 +69,11 @@ func ingestEventBatch(repo eventRepository, producer eventPublisher) http.Handle
 			switch {
 			case errors.Is(err, postgres.ErrMatchNotFound):
 				item.code = "MATCH_NOT_FOUND"
+				rejected++
 				continue
 			case errors.Is(err, postgres.ErrInvalidSequence):
 				item.code = "INVALID_SEQ"
+				rejected++
 				continue
 			case err != nil:
 				writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "database unavailable")
@@ -90,9 +101,13 @@ func ingestEventBatch(repo eventRepository, producer eventPublisher) http.Handle
 			for i, writeErr := range writeErrors {
 				if writeErr != nil {
 					results[indexes[i]].code = "UNAVAILABLE"
+					rejected++
 					accepted--
 				}
 			}
+
+			published = int64(accepted)
+
 			if accepted == 0 {
 				writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "failed to publish batch to Kafka")
 				return

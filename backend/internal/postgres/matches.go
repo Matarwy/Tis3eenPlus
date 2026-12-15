@@ -102,6 +102,14 @@ func (r *MatchRepository) GetMatch(
 	return match, nil
 }
 
+func (r *MatchRepository) CountMatches(ctx context.Context) (int64, error) {
+	var count int64
+	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM matches`).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count matches: %w", err)
+	}
+	return count, nil
+}
+
 // ListMatches returns matches with pagination and an optional status filter.
 func (r *MatchRepository) ListMatches(
 	ctx context.Context,

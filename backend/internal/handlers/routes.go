@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
@@ -44,7 +45,9 @@ func RegisterRoutes(
 	eventRepo eventRepository,
 	producer eventPublisher,
 	redisClient *goredis.Client,
-) {
+) http.Handler {
+	var requests atomic.Int64
+
 	mux.HandleFunc("POST /api/v1/matches", createMatch(repo))
 
 	mux.HandleFunc(
@@ -60,9 +63,15 @@ func RegisterRoutes(
 	} else {
 		mux.HandleFunc("GET /api/v1/matches/{match_id}/events", unavailable)
 	}
-	mux.HandleFunc("POST /api/v1/events", ingestEvent(eventRepo, producer))
-	mux.HandleFunc("POST /api/v1/events/batch", ingestEventBatch(eventRepo, producer))
-	mux.HandleFunc("GET /api/v1/stats", unavailable)
+	mux.HandleFunc("POST /api/v1/events", ingestEvent(eventRepo, producer, redisClient))
+	mux.HandleFunc("POST /api/v1/events/batch", ingestEventBatch(eventRepo, producer, redisClient))
+	matches, _ := reader.(matchCounter)
+	mux.HandleFunc("GET /api/v1/stats", getStats(redisClient, time.Now(), &requests, matches))
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		mux.ServeHTTP(w, r)
+	})
 }
 
 func getMatchScore(repo matchReader, redisClient *goredis.Client) http.HandlerFunc {
@@ -200,8 +209,15 @@ func createMatch(repo matchCreator) http.HandlerFunc {
 
 var scorePattern = regexp.MustCompile(`^[0-9]+-[0-9]+$`)
 
-func ingestEvent(repo eventRepository, producer eventPublisher) http.HandlerFunc {
+func ingestEvent(repo eventRepository, producer eventPublisher, redisClient *goredis.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+
+		var published, rejected int64
+
+		defer func() {
+			recordIngestion(r.Context(), redisClient, published, rejected)
+		}()
+
 		var event models.Event
 
 		decoder := json.NewDecoder(r.Body)
@@ -219,6 +235,7 @@ func ingestEvent(repo eventRepository, producer eventPublisher) http.HandlerFunc
 		}
 
 		if validationErr := validateEvent(&event); validationErr != nil {
+			rejected = 1
 			writeError(w, validationErr.status, validationErr.code, validationErr.message)
 			return
 		}
@@ -226,11 +243,13 @@ func ingestEvent(repo eventRepository, producer eventPublisher) http.HandlerFunc
 		seq, err := repo.PrepareEvent(r.Context(), event.MatchID, event.Seq)
 
 		if errors.Is(err, postgres.ErrMatchNotFound) {
+			rejected = 1
 			writeError(w, http.StatusNotFound, "MATCH_NOT_FOUND", "match not found")
 			return
 		}
 
 		if errors.Is(err, postgres.ErrInvalidSequence) {
+			rejected = 1
 			writeError(w, http.StatusUnprocessableEntity, "INVALID_SEQ", "sequence must be greater than last sequence")
 			return
 		}
@@ -250,6 +269,8 @@ func ingestEvent(repo eventRepository, producer eventPublisher) http.HandlerFunc
 			writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "failed to publish event")
 			return
 		}
+
+		published = 1
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusAccepted)

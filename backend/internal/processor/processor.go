@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
 	matchredis "github.com/Matarwy/Tis3eenPlus/backend/internal/redis"
@@ -84,15 +85,15 @@ func (p *RedisProcessor) ProcessEvent(ctx context.Context, event models.Event) e
 		eventID = ""
 	}
 
-	apply := func() error {
-		_, err := updateMatchState(
+	apply := func() (processingOutcome, error) {
+		return applyMatchState(
 			ctx, p.client, event.MatchID, *event.Seq, event.Score, *event.Minute,
 			status, "1", eventID, payload, cardFields...,
 		)
-		return err
 	}
 
-	err = apply()
+	outcome, err := apply()
+
 	if errors.Is(err, errMatchStateMissing) && p.matches != nil {
 		match, loadErr := p.matches.GetMatch(ctx, event.MatchID)
 		if loadErr != nil {
@@ -103,11 +104,27 @@ func (p *RedisProcessor) ProcessEvent(ctx context.Context, event models.Event) e
 			return initErr
 		}
 
-		err = apply()
+		outcome, err = apply()
 	}
 
 	if err != nil {
 		return err
+	}
+
+	var counter string
+	switch outcome {
+	case outcomeApplied:
+		counter = "events_applied"
+	case outcomeStale:
+		counter = "events_stale"
+	case outcomeDuplicate:
+		counter = "events_duplicate"
+	}
+
+	if counter != "" {
+		if err := matchredis.RecordProcessing(ctx, p.client, counter); err != nil {
+			log.Printf("record processing stats for match %d: %v", event.MatchID, err)
+		}
 	}
 
 	if p.events != nil {

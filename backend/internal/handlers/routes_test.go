@@ -819,6 +819,9 @@ func TestGetMatchEventsAfterExpiration(t *testing.T) {
 
 	if !server.Exists("match:1001") || !server.Exists("match:1001:events") {
 		t.Fatal("expected Redis keys to be rebuilt after expiration")
+	}
+}
+
 type singleTestPublisher func(context.Context, models.Event) error
 
 func (f singleTestPublisher) Publish(
@@ -878,8 +881,9 @@ func TestIngestEventAcceptsValidEvent(t *testing.T) {
 		return nil
 	})
 
+	_, redisClient := createTestRedis(t)
 	mux := http.NewServeMux()
-	RegisterRoutes(mux, nil, nil, repo, producer, nil)
+	RegisterRoutes(mux, nil, nil, repo, producer, redisClient)
 
 	req := httptest.NewRequest(
 		http.MethodPost,
@@ -906,6 +910,7 @@ func TestIngestEventAcceptsValidEvent(t *testing.T) {
 	if response.Status != "accepted" {
 		t.Fatalf("response status = %q, want accepted", response.Status)
 	}
+	assertIngestionCounters(t, redisClient, "1", "0")
 }
 func TestIngestEventRejectsInvalidScore(t *testing.T) {
 	repoCalls := 0
@@ -927,8 +932,9 @@ func TestIngestEventRejectsInvalidScore(t *testing.T) {
 		return nil
 	})
 
+	_, redisClient := createTestRedis(t)
 	mux := http.NewServeMux()
-	RegisterRoutes(mux, nil, nil, repo, producer, nil)
+	RegisterRoutes(mux, nil, nil, repo, producer, redisClient)
 
 	req := httptest.NewRequest(
 		http.MethodPost,
@@ -953,5 +959,26 @@ func TestIngestEventRejectsInvalidScore(t *testing.T) {
 	if repoCalls != 0 || publishCalls != 0 {
 		t.Fatalf("repo calls = %d, publish calls = %d; want 0",
 			repoCalls, publishCalls)
+	}
+	assertIngestionCounters(t, redisClient, "0", "1")
+}
+
+func assertIngestionCounters(
+	t *testing.T,
+	client *goredis.Client,
+	wantReceived string,
+	wantRejected string,
+) {
+	t.Helper()
+
+	got, err := client.HGetAll(t.Context(), "stats:global").Result()
+	if err != nil {
+		t.Fatalf("read ingestion counters: %v", err)
+	}
+	if got["events_received"] != wantReceived || got["events_rejected"] != wantRejected {
+		t.Fatalf(
+			"events_received = %q, events_rejected = %q; want %q and %q",
+			got["events_received"], got["events_rejected"], wantReceived, wantRejected,
+		)
 	}
 }

@@ -30,7 +30,7 @@ end
 local eventID = ARGV[6]
 
 if eventID ~= "" and redis.call("SISMEMBER", KEYS[2], eventID) == 1 then
-    return 0
+    return 2
 end
 
 local incoming = ARGV[1]
@@ -139,6 +139,14 @@ func updateScore(
 	return updateMatchState(ctx, client, matchID, seq, score, minute, "", "1", "", "")
 }
 
+type processingOutcome int
+
+const (
+	outcomeStale     processingOutcome = 0
+	outcomeApplied   processingOutcome = 1
+	outcomeDuplicate processingOutcome = 2
+)
+
 func updateMatchState(
 	ctx context.Context,
 	client *goredis.Client,
@@ -152,16 +160,36 @@ func updateMatchState(
 	timelineJSON string,
 	cardFields ...string,
 ) (bool, error) {
+	outcome, err := applyMatchState(
+		ctx, client, matchID, seq, score, minute,
+		status, writeScore, eventID, timelineJSON, cardFields...,
+	)
+	return outcome == outcomeApplied, err
+}
+
+func applyMatchState(
+	ctx context.Context,
+	client *goredis.Client,
+	matchID int64,
+	seq int64,
+	score string,
+	minute int,
+	status models.MatchStatus,
+	writeScore string,
+	eventID string,
+	timelineJSON string,
+	cardFields ...string,
+) (processingOutcome, error) {
 	if seq < 1 {
-		return false, fmt.Errorf("match update sequence must be positive: %d", seq)
+		return outcomeStale, fmt.Errorf("match update sequence must be positive: %d", seq)
 	}
 
 	if timelineJSON != "" && eventID == "" {
-		return false, fmt.Errorf("timeline update for match %d requires an event ID", matchID)
+		return outcomeStale, fmt.Errorf("timeline update for match %d requires an event ID", matchID)
 	}
 
 	if len(cardFields) > 0 && eventID == "" {
-		return false, fmt.Errorf("card update for match %d requires an event ID", matchID)
+		return outcomeStale, fmt.Errorf("card update for match %d requires an event ID", matchID)
 	}
 
 	args := []any{
@@ -183,11 +211,11 @@ func updateMatchState(
 		args...,
 	).Int()
 	if err != nil {
-		return false, fmt.Errorf("update Redis state for match %d: %w", matchID, err)
+		return outcomeStale, fmt.Errorf("update Redis state for match %d: %w", matchID, err)
 	}
 	if result == -1 {
-		return false, fmt.Errorf("match %d: %w", matchID, errMatchStateMissing)
+		return outcomeStale, fmt.Errorf("match %d: %w", matchID, errMatchStateMissing)
 	}
 
-	return result == 1, nil
+	return processingOutcome(result), nil
 }
