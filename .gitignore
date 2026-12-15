@@ -23,3 +23,21 @@ config.bat
 *.swo
 *~
 
+# IDE
+.vscode/
+*.suo
+*.user
+*.iml
+
+# Go build artifacts
+/backend/*.exe
+/backend/*.test
+/backend/*.out
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini

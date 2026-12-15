@@ -65,11 +65,11 @@ func (r *MatchRepository) GetMatch(
 	err := r.pool.QueryRow(
 		ctx,
 		`SELECT match_id, home_team, away_team, score, minute, status,
-              start_time, yellow_home, yellow_away,
-              red_home, red_away, updated_at, last_seq
-        FROM matches
-        WHERE match_id = $1`,
-
+       start_time, yellow_home, yellow_away,
+       red_home, red_away, updated_at, last_seq,
+       score_seq, status_seq
+ 	FROM matches
+ 	WHERE match_id = $1`,
 		matchID,
 	).Scan(
 		&match.MatchID,
@@ -85,6 +85,8 @@ func (r *MatchRepository) GetMatch(
 		&match.Cards.Away.Red,
 		&updatedAt,
 		&match.LastSeq,
+		&match.ScoreSeq,
+		&match.StatusSeq,
 	)
 
 	if errors.Is(err, pgx.ErrNoRows) {
