@@ -139,3 +139,30 @@ a.card {
 .timeline-goal .timeline-text {
     font-weight: 600;
 }
+
+
+.kickoff {
+    margin: 8px 0 0;
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+
+.cards-summary {
+    text-align: left;
+}
+
+.cards-row {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 16px;
+    padding: 4px 0;
+}
+
+.cards-team {
+    font-weight: 600;
+}
+
+.card-count {
+    min-width: 48px;
+    text-align: right;
+}
