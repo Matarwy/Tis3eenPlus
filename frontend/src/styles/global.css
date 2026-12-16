@@ -104,3 +104,38 @@ a.card {
     text-align: center;
     color: var(--muted);
 }
+
+.section-title {
+    margin: 24px 0 8px;
+    font: 700 1.3rem 'Barlow Condensed', sans-serif;
+}
+
+.timeline {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.timeline-item {
+    display: grid;
+    grid-template-columns: 48px 28px 1fr auto;
+    align-items: center;
+    gap: 8px;
+    background: var(--card);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 6px;
+}
+
+.timeline-minute {
+    font-weight: 600;
+    color: var(--muted);
+}
+
+.timeline-score {
+    font: 700 1.1rem 'Barlow Condensed', sans-serif;
+}
+
+.timeline-goal .timeline-text {
+    font-weight: 600;
+}
