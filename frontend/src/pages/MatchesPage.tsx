@@ -4,30 +4,59 @@ import { ScoreCard } from '../components/ScoreCard'
 import { fetchMatches, type StatusFilter } from '../services/api'
 import type { Match } from '../services/types'
 
+const REFRESH_MS = 3000
+
 export function MatchesPage() {
     const [filter, setFilter] = useState<StatusFilter>('all')
     const [matches, setMatches] = useState<Match[]>([])
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState(false)
+    const [stale, setStale] = useState(false)
     const [attempt, setAttempt] = useState(0)
 
     useEffect(() => {
         const controller = new AbortController()
+        let timer: number | undefined
+
+        setMatches([])
         setLoading(true)
         setError(false)
+        setStale(false)
 
-        fetchMatches(filter, controller.signal)
-            .then(setMatches)
-            .catch((err: unknown) => {
-                if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        function schedule() {
+            // Finished matches do not change, so only the other filters refresh
+            if (filter !== 'finished') {
+                timer = window.setTimeout(() => void load(false), REFRESH_MS)
+            }
+        }
+
+        async function load(first: boolean) {
+            try {
+                const data = await fetchMatches(filter, controller.signal)
+                if (controller.signal.aborted) return
+                setMatches(data)
+                setError(false)
+                setStale(false)
+                setLoading(false)
+            } catch {
+                if (controller.signal.aborted) return
+                if (first) {
                     setError(true)
+                    setLoading(false)
+                    return
                 }
-            })
-            .finally(() => {
-                if (!controller.signal.aborted) setLoading(false)
-            })
+                // A refresh failed: keep the list on screen and try again
+                setStale(true)
+            }
+            schedule()
+        }
 
-        return () => controller.abort()
+        void load(true)
+
+        return () => {
+            controller.abort()
+            window.clearTimeout(timer)
+        }
     }, [filter, attempt])
 
     const ready = !loading && !error
@@ -46,6 +75,8 @@ export function MatchesPage() {
                     </button>
                 </div>
             )}
+
+            {stale && <p className="message notice">Connection lost. Retrying...</p>}
 
             {ready && matches.length === 0 && <p className="message">No matches found.</p>}
 
