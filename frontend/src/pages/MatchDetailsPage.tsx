@@ -7,7 +7,7 @@ export function MatchDetailsPage({ matchId }: { matchId: number }) {
   const { match, events, loading, error, stale, retry } = useMatchDetails(matchId)
 
   return (
-    <main className="page">
+    <main className="page details-page">
       <a className="back-link" href="/">
         ← All matches
       </a>
@@ -30,8 +30,10 @@ export function MatchDetailsPage({ matchId }: { matchId: number }) {
           {stale && <p className="message notice">Connection lost. Retrying...</p>}
           <MatchHeader match={match} />
           <CardsSummary match={match} />
-          <h2 className="section-title">Timeline</h2>
-          <Timeline events={events} homeTeam={match.home_team} awayTeam={match.away_team} />
+          <section aria-labelledby="match-timeline-title">
+            <h2 className="section-title" id="match-timeline-title">Timeline</h2>
+            <Timeline events={events} homeTeam={match.home_team} awayTeam={match.away_team} />
+          </section>
         </>
       )}
     </main>

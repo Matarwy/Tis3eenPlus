@@ -14,17 +14,18 @@ interface Props {
 
 export function FilterTabs({ value, onChange }: Props) {
     return (
-        <nav className="filters">
+        <div className="filters" role="group" aria-label="Filter matches by status">
             {tabs.map((tab) => (
                 <button
                     key={tab.value}
                     type="button"
-                    className={tab.value === value ? 'filter active' : 'filter'}
+                    className="filter"
+                    aria-pressed={tab.value === value}
                     onClick={() => onChange(tab.value)}
                 >
                     {tab.label}
                 </button>
             ))}
-        </nav>
+        </div>
     )
 }

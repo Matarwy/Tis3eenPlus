@@ -7,18 +7,19 @@ export function CardsSummary({ match }: { match: MatchDetails }) {
   ]
 
   return (
-    <section className="card cards-summary" aria-label="Cards">
-      {rows.map(({ side, team, cards }) => (
-        <div key={side} className="cards-row">
-          <span className="cards-team">{team}</span>
-          <span className="card-count" title="Yellow cards">
-            {`🟨 ${cards.yellow}`}
-          </span>
-          <span className="card-count" title="Red cards">
-            {`🟥 ${cards.red}`}
-          </span>
-        </div>
-      ))}
+    <section className="cards-summary" aria-labelledby="match-cards-title">
+      <h2 className="section-title" id="match-cards-title">Cards</h2>
+      <div className="cards-grid">
+        {rows.map(({ side, team, cards }) => (
+          <div key={side} className="cards-row">
+            <h3 className="cards-team">{team}</h3>
+            <div className="cards-counts">
+              <span className="card-count card-count-yellow">Yellow <strong>{cards.yellow}</strong></span>
+              <span className="card-count card-count-red">Red <strong>{cards.red}</strong></span>
+            </div>
+          </div>
+        ))}
+      </div>
     </section>
   )
 }
