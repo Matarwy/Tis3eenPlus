@@ -73,7 +73,48 @@ the topic with `--if-not-exists`.
 For a local produce/consume check, publish an event with the match ID as
 the Kafka record key. Use a separate test consumer group and print the
 record key to verify that both the key and the JSON payload arrive.
+### PostgreSQL persistence and recovery tests
 
+Run the PostgreSQL persistence and replay integration test from `backend/` with the Compose PostgreSQL service running:
+
+```sh
+POSTGRES_TEST_DSN="postgres://tis3een:tis3een@localhost:5432/tis3een?sslmode=disable" go test -mod=readonly ./internal/postgres -run '^TestPostgresPersistenceAndReplay$' -count=1 -v
+```
+
+This test uses an isolated temporary schema. It verifies event deduplication, snapshot ordering, and persistence after closing and reopening the database connection pool. The temporary schema is removed after the test.
+
+Run the snapshot coalescer recovery tests from `backend/`:
+
+```sh
+go test -mod=readonly ./internal/processor -run '^TestSnapshotCoalescer' -count=1 -v
+```
+
+These tests verify that failed snapshot writes remain pending for retry and that newer snapshots are merged correctly.
+
+Run the processor persistence retry test with PostgreSQL and Redis available:
+
+```sh
+POSTGRES_TEST_DSN="postgres://tis3een:tis3een@localhost:5432/tis3een?sslmode=disable" REDIS_TEST_ADDR=localhost:6379 go test -mod=readonly ./internal/processor -run '^TestProcessEventRetriesPersistenceAfterFailure$' -count=1 -v
+```
+
+This test injects a temporary persistence failure, retries the same event, and verifies that the event is stored only once. The failure is simulated; it does not stop the PostgreSQL service.
+
+The Kafka consumer retry behavior is tested with a test processor that fails once and then recovers:
+
+```sh
+go test -mod=readonly ./internal/kafka -run '^TestConsumeOneRetriesAfterProcessingRecovery$' -count=1 -v
+```
+
+To verify PostgreSQL data persistence across a service restart, record a known match before restarting PostgreSQL, then restart the service and query the same match again:
+
+```sh
+docker compose restart postgres
+docker compose exec postgres pg_isready -U tis3een -d tis3een
+```
+
+The match data should remain unchanged. Do not use `docker compose down -v`, because it deletes the named data volumes.
+
+The automated recovery tests simulate database write failures. A real PostgreSQL outage while a Kafka consumer is processing has not been verified by these tests.
 ## Backend development
 
 Use Go 1.27.3 or later. Docker and Docker Compose are required to run the

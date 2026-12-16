@@ -3,14 +3,16 @@ package processor
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
+	"github.com/Matarwy/Tis3eenPlus/backend/internal/postgres"
+	matchredis "github.com/Matarwy/Tis3eenPlus/backend/internal/redis"
 	"maps"
 	"os"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
-	matchredis "github.com/Matarwy/Tis3eenPlus/backend/internal/redis"
 )
 
 func TestProcessEventUpdatesRedisMatch(t *testing.T) {
@@ -112,5 +114,131 @@ func TestProcessEventUpdatesRedisMatch(t *testing.T) {
 	}
 	if len(seen) != 1 || seen[0] != "kickoff-1" {
 		t.Fatalf("expected only the kickoff ID in the seen set, got %v", seen)
+	}
+}
+
+type retryEventSaver struct {
+	repo      *postgres.MatchRepository
+	failFirst bool
+}
+
+func (s *retryEventSaver) GetMatch(
+	ctx context.Context,
+	matchID int64,
+) (models.MatchView, error) {
+	return s.repo.GetMatch(ctx, matchID)
+}
+
+func (s *retryEventSaver) SaveEvent(
+	ctx context.Context,
+	event models.Event,
+) error {
+	if s.failFirst {
+		s.failFirst = false
+		return errors.New("simulated database downtime")
+	}
+	return s.repo.SaveEvent(ctx, event)
+}
+
+func TestProcessEventRetriesPersistenceAfterFailure(t *testing.T) {
+	postgresDSN := os.Getenv("POSTGRES_TEST_DSN")
+	redisAddr := os.Getenv("REDIS_TEST_ADDR")
+	if postgresDSN == "" || redisAddr == "" {
+		t.Skip("set POSTGRES_TEST_DSN and REDIS_TEST_ADDR")
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	pool, err := postgres.NewPool(ctx, postgresDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	client, err := matchredis.NewClient(ctx, redisAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+
+	repo := postgres.NewMatchRepository(pool)
+	matchID := time.Now().UnixNano()
+
+	if err := repo.CreateMatch(ctx, models.CreateMatchRequest{
+		MatchID:  matchID,
+		HomeTeam: "T23 Home",
+		AwayTeam: "T23 Away",
+	}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(
+			context.Background(), 5*time.Second,
+		)
+		defer cleanupCancel()
+
+		_, _ = pool.Exec(cleanupCtx,
+			`DELETE FROM match_events WHERE match_id = $1`, matchID)
+		_, _ = pool.Exec(cleanupCtx,
+			`DELETE FROM matches WHERE match_id = $1`, matchID)
+
+		_ = client.Del(cleanupCtx,
+			matchredis.MatchKey(matchID),
+			matchredis.MatchSeenKey(matchID),
+			matchredis.MatchEventsKey(matchID),
+		).Err()
+		_ = client.SRem(cleanupCtx,
+			matchredis.MatchesLiveKey(),
+			strconv.FormatInt(matchID, 10),
+		).Err()
+	})
+
+	if err := client.HSet(ctx, matchredis.MatchKey(matchID),
+		"score", "0-0",
+		"minute", "0",
+		"last_seq", "0",
+		"status", string(models.StatusScheduled),
+		"status_seq", "0",
+	).Err(); err != nil {
+		t.Fatal(err)
+	}
+
+	saver := &retryEventSaver{
+		repo:      repo,
+		failFirst: true,
+	}
+	processor := NewRedisProcessor(client, saver)
+
+	seq, minute := int64(1), 10
+	event := models.Event{
+		MatchID: matchID,
+		Type:    models.EventGoal,
+		EventID: fmt.Sprintf("t23-recovery-%d", matchID),
+		Seq:     &seq,
+		Minute:  &minute,
+		Score:   "1-0",
+		TS:      time.Now().UTC().Format(time.RFC3339Nano),
+	}
+
+	if err := processor.ProcessEvent(ctx, event); err == nil {
+		t.Fatal("expected first persistence attempt to fail")
+	}
+
+	if err := processor.ProcessEvent(ctx, event); err != nil {
+		t.Fatalf("retry after persistence recovery: %v", err)
+	}
+
+	events, err := repo.ListTimelineEvents(ctx, matchID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("expected exactly one persisted event, got %d", len(events))
+	}
+	if events[0].EventID != event.EventID {
+		t.Fatalf("persisted event ID = %q, want %q",
+			events[0].EventID, event.EventID)
 	}
 }
