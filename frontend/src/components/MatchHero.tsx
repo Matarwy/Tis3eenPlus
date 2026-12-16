@@ -71,6 +71,10 @@ export function MatchHero() {
                     Match details <span aria-hidden="true">→</span>
                 </a>
             </div>
+
+            <div className="match-hero-art" aria-hidden="true">
+                <img className="match-hero-ball" src="/images/hero-football.png" alt="" />
+            </div>
         </section>
     )
 }
