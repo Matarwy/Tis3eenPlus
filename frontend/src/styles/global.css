@@ -1,13 +1,15 @@
 ﻿@import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@700&display=swap');
 
 :root {
-  --pitch: #0b1f33;
-  --chalk: #eef1f4;
+  --pitch: #0f2440;
+  --chalk: #f1f5f9;
   --card: #ffffff;
-  --ink: #111827;
-  --muted: #6b7280;
-  --live: #e11d48;
-  --break: #b45309;
+  --ink: #122033;
+  --muted: #526174;
+  --live: #08734d;
+  --break: #92400e;
+  --line: #dbe3ee;
+  --accent: #6ee7b7;
   font-family: Barlow, system-ui, sans-serif;
 }
 
@@ -17,9 +19,44 @@ body { margin: 0; background: var(--chalk); color: var(--ink); }
 .topbar {
   background: var(--pitch);
   color: #fff;
-  padding: 16px;
-  text-align: center;
+}
+
+.topbar-inner {
+  max-width: 640px;
+  min-height: 64px;
+  margin: 0 auto;
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.brand {
   font: 700 2rem 'Barlow Condensed', sans-serif;
+}
+
+.brand-accent {
+  color: var(--accent);
+}
+
+.topbar-link {
+  display: inline-block;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.topbar-link:hover,
+.topbar-link[aria-current='page'] {
+  background: rgb(255 255 255 / 12%);
+}
+
+.topbar-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 
 .page { max-width: 640px; margin: 0 auto; padding: 16px; }
@@ -58,20 +95,54 @@ body { margin: 0; background: var(--chalk); color: var(--ink); }
     }
 }
 
-
-
-
-
-
-a.card {
-    display: block;
-    color: inherit;
-    text-decoration: none;
+.match-card {
+  display: block;
+  margin-bottom: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: inherit;
+  text-decoration: none;
 }
 
-    a.card:hover {
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-    }
+.match-card:hover {
+  border-color: var(--muted);
+  box-shadow: 0 4px 12px rgb(15 36 64 / 8%);
+}
+
+.match-card:focus-visible {
+  outline: 2px solid var(--live);
+  outline-offset: 3px;
+}
+
+.match-card .teams {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.match-card .score {
+  min-width: 3rem;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--chalk);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-team {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 400px) {
+  .match-card {
+    padding: 12px;
+  }
+
+  .match-card .teams {
+    gap: 8px;
+  }
+}
 
 .filters {
     display: flex;
