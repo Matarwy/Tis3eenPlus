@@ -166,3 +166,16 @@ a.card {
     min-width: 48px;
     text-align: right;
 }
+
+
+.back-link {
+    display: inline-block;
+    margin-bottom: 12px;
+    color: var(--pitch);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.notice {
+    color: var(--break);
+}
