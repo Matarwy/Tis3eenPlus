@@ -45,19 +45,32 @@ export function MatchHero() {
 
     return (
         <section className="match-hero" aria-labelledby="featured-match-title">
-            {scheduled ? (
-                <time className="match-hero-kickoff" dateTime={match.start_time}>
-                    {kickoffFormat.format(new Date(match.start_time))}
-                </time>
-            ) : (
-                <StatusBadge status={match.status} minute={match.minute} />
-            )}
-            <h1 id="featured-match-title" className="match-hero-title">
-                {match.home_team} <span ref={scoreRef}>{scheduled ? 'vs' : match.score}</span> {match.away_team}
-            </h1>
-            <a className="match-hero-link" href={`/matches/${match.match_id}`}>
-                Match details
-            </a>
+            <div className="match-hero-content">
+                {scheduled ? (
+                    <p className="match-hero-kickoff">
+                        Kick-off{' '}
+                        <time dateTime={match.start_time}>
+                            {kickoffFormat.format(new Date(match.start_time))}
+                        </time>
+                    </p>
+                ) : (
+                    <StatusBadge status={match.status} minute={match.minute} />
+                )}
+
+                <h1 id="featured-match-title" className="match-hero-title">
+                    {match.home_team} <span>vs</span> {match.away_team}
+                </h1>
+
+                {!scheduled && (
+                    <p className="match-hero-score" aria-label={`Score ${match.score}`}>
+                        <span ref={scoreRef}>{match.score.replace('-', ' – ')}</span>
+                    </p>
+                )}
+
+                <a className="match-hero-link" href={`/matches/${match.match_id}`}>
+                    Match details <span aria-hidden="true">→</span>
+                </a>
+            </div>
         </section>
     )
 }

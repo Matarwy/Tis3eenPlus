@@ -63,7 +63,7 @@ export function MatchesPage() {
     const ready = !loading && !error
 
     return (
-        <main className="page">
+        <main className="page dashboard-page">
             <MatchHero />
             <FilterTabs value={filter} onChange={setFilter} />
 

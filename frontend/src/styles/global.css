@@ -263,46 +263,103 @@ body { margin: 0; background: var(--chalk); color: var(--ink); }
     color: var(--break);
 }
 
+#root > .dashboard-page {
+  max-width: 1040px;
+}
+
 .match-hero {
-  margin-bottom: 16px;
-  padding: clamp(16px, 4vw, 24px);
-  border-radius: 12px;
-  background: var(--pitch);
+  --hero-shade: linear-gradient(
+    90deg,
+    rgb(4 15 29 / 96%) 0%,
+    rgb(4 15 29 / 85%) 36%,
+    rgb(4 15 29 / 15%) 100%
+  );
+  display: grid;
+  align-items: end;
+  min-height: 340px;
+  margin-bottom: 20px;
+  padding: clamp(24px, 5vw, 52px);
+  border-radius: 20px;
   color: #fff;
+  background:
+    var(--hero-shade),
+    url('/images/stadium-night.png') 70% 60% / cover no-repeat,
+    var(--pitch);
+}
+
+.match-hero-content {
+  max-width: 34rem;
+  min-width: 0;
 }
 
 .match-hero .status,
 .match-hero-kickoff {
-  color: var(--accent);
+  display: inline-block;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #10382d;
+  color: #b8ffe0;
   font-size: 0.9rem;
+  font-weight: 600;
 }
 
 .match-hero-title {
-  margin: 8px 0 16px;
-  font: 700 clamp(1.8rem, 5vw, 2.6rem) / 1.1 'Barlow Condensed', sans-serif;
+  margin: 12px 0 0;
+  font: 700 clamp(2rem, 5vw, 3.5rem) / 1.05 'Barlow Condensed', sans-serif;
   overflow-wrap: anywhere;
 }
 
 .match-hero-title span {
   color: var(--accent);
-  white-space: nowrap;
+}
+
+.match-hero-score {
+  margin: 6px 0 0;
+  font: 700 clamp(3rem, 7vw, 5rem) / 1 'Barlow Condensed', sans-serif;
   font-variant-numeric: tabular-nums;
+}
+
+.match-hero-score span {
   display: inline-block;
 }
 
 .match-hero-link {
-  display: inline-block;
-  padding: 8px 12px;
-  border-radius: 8px;
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 20px;
+  padding: 10px 16px;
+  border-radius: 10px;
   background: var(--accent);
   color: var(--pitch);
   font-weight: 600;
   text-decoration: none;
 }
 
+.match-hero-link:hover {
+  background: #a7f3d0;
+}
+
 .match-hero-link:focus-visible {
   outline: 2px solid #fff;
-  outline-offset: 3px;
+  outline-offset: 4px;
+}
+
+@media (max-width: 600px) {
+  .match-hero {
+    --hero-shade: linear-gradient(
+      0deg,
+      rgb(4 15 29 / 98%) 10%,
+      rgb(4 15 29 / 84%) 52%,
+      rgb(4 15 29 / 22%) 100%
+    );
+    min-height: 320px;
+    padding: 20px;
+    border-radius: 16px;
+    background-position: center, 78% 50%, center;
+  }
 }
 
 .site-footer {
