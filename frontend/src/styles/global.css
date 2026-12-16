@@ -275,6 +275,7 @@ body { margin: 0; background: var(--chalk); color: var(--ink); }
   color: var(--accent);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  display: inline-block;
 }
 
 .match-hero-link {
