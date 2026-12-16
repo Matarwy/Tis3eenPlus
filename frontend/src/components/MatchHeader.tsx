@@ -9,16 +9,20 @@ function formatStart(value: string): string {
 }
 
 export function MatchHeader({ match }: { match: MatchDetails }) {
-  const score = match.status === 'SCHEDULED' ? 'vs' : match.score.replace('-', ' - ')
+  const scheduled = match.status === 'SCHEDULED'
+  const showElapsedMinute = match.status === 'HALF_TIME' || match.status === 'FINISHED'
 
   return (
-    <section className="card details-header">
-      <StatusBadge status={match.status} minute={match.minute} />
-      <div className="teams">
-        <span className="home">{match.home_team}</span>
-        <strong className="score">{score}</strong>
-        <span>{match.away_team}</span>
+    <section className="details-header" aria-labelledby="match-title">
+      <div className="details-match-state">
+        <StatusBadge status={match.status} minute={match.minute} />
+        {showElapsedMinute && <span className="details-minute">{match.minute}′</span>}
       </div>
+      <h1 className="details-matchup" id="match-title">
+        <span className="details-team">{match.home_team}</span>
+        <strong className="details-score">{scheduled ? 'vs' : match.score.replace('-', ' – ')}</strong>
+        <span className="details-team">{match.away_team}</span>
+      </h1>
       <p className="kickoff">Kick-off: {formatStart(match.start_time)}</p>
     </section>
   )

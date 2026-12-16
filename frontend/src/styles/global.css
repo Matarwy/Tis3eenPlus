@@ -238,68 +238,199 @@ body { margin: 0; background: var(--chalk); color: var(--ink); }
     color: var(--muted);
 }
 
-.section-title {
-    margin: 24px 0 8px;
-    font: 700 1.3rem 'Barlow Condensed', sans-serif;
+#root > .details-page {
+  max-width: 880px;
 }
 
-.timeline {
-    list-style: none;
-    margin: 0;
-    padding: 0;
+.details-header {
+  padding: clamp(16px, 4vw, 36px);
+  border-radius: 18px;
+  background: linear-gradient(135deg, var(--pitch), #143f42);
+  color: #fff;
+  text-align: center;
 }
 
-.timeline-item {
-    display: grid;
-    grid-template-columns: 48px 28px 1fr auto;
-    align-items: center;
-    gap: 8px;
-    background: var(--card);
-    border-radius: 8px;
-    padding: 10px 12px;
-    margin-bottom: 6px;
+.details-match-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
 }
 
-.timeline-minute {
-    font-weight: 600;
-    color: var(--muted);
+.details-match-state .status,
+.details-minute {
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 12%);
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 600;
 }
 
-.timeline-score {
-    font: 700 1.1rem 'Barlow Condensed', sans-serif;
+.details-match-state .status-live {
+  background: #10382d;
+  color: #b8ffe0;
 }
 
-.timeline-goal .timeline-text {
-    font-weight: 600;
+.details-match-state .status-half_time {
+  color: #ffdda1;
 }
 
+.details-matchup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: clamp(6px, 3vw, 24px);
+  align-items: center;
+  margin: 14px 0 10px;
+}
+
+.details-team {
+  font: 700 clamp(1.2rem, 4vw, 2.2rem) / 1.1 'Barlow Condensed', sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.details-score {
+  padding: 4px clamp(8px, 2vw, 20px);
+  border-radius: 12px;
+  background: rgb(0 0 0 / 24%);
+  color: var(--accent);
+  font: 700 clamp(2.1rem, 8vw, 5rem) / 1.1 'Barlow Condensed', sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 .kickoff {
-    margin: 8px 0 0;
-    font-size: 0.85rem;
-    color: var(--muted);
+  margin: 0;
+  font-size: 0.875rem;
+  color: #d5e0ea;
 }
 
-.cards-summary {
-    text-align: left;
+.section-title {
+  margin: 24px 0 10px;
+  font: 700 1.6rem 'Barlow Condensed', sans-serif;
+}
+
+.cards-grid {
+  display: grid;
+  gap: 10px;
 }
 
 .cards-row {
-    display: grid;
-    grid-template-columns: 1fr auto auto;
-    gap: 16px;
-    padding: 4px 0;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
 }
 
 .cards-team {
-    font-weight: 600;
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.cards-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .card-count {
-    min-width: 48px;
-    text-align: right;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 0.875rem;
 }
 
+.card-count-yellow {
+  background: #fff1c2;
+  color: #693c00;
+}
+
+.card-count-red {
+  background: #fee2e2;
+  color: #8f1821;
+}
+
+.timeline {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.timeline::before {
+  position: absolute;
+  inset: 20px auto 20px 60px;
+  width: 2px;
+  background: var(--line);
+  content: '';
+}
+
+.timeline-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 38px 30px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.timeline-minute {
+  padding-top: 5px;
+  color: var(--muted);
+  font-weight: 600;
+  text-align: right;
+}
+
+.timeline-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--card);
+}
+
+.timeline-text {
+  padding-top: 5px;
+  overflow-wrap: anywhere;
+}
+
+.timeline-score {
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: var(--card);
+  font: 700 1.1rem 'Barlow Condensed', sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.timeline-goal .timeline-icon {
+  background: #dcfce7;
+}
+
+.timeline-goal .timeline-text {
+  font-weight: 600;
+}
+
+@media (min-width: 600px) {
+  .cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .timeline-item {
+    column-gap: 12px;
+  }
+
+  .timeline::before {
+    left: 64px;
+  }
+}
 
 .back-link {
     display: inline-block;
