@@ -24,6 +24,12 @@ export default function App() {
         </div>
       </header>
       {details ? <MatchDetailsPage matchId={Number(details[1])} /> : <MatchesPage />}
+      <footer className="site-footer">
+      <div className="site-footer-inner">
+        <span>Tis3een+</span>
+        <a href="https://github.com/Matarwy/Tis3eenPlus">Source code</a>
+      </div>
+    </footer>
     </>
   )
 }
