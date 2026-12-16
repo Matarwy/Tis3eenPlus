@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react'
 import { FilterTabs } from '../components/FilterTabs'
 import { ScoreCard } from '../components/ScoreCard'
 import { fetchMatches, type StatusFilter } from '../services/api'
-import type { Match } from '../services/types'
+import type { MatchDetails } from '../services/types'
 import { MatchHero } from '../components/MatchHero'
 
 const REFRESH_MS = 3000
 
 export function MatchesPage() {
     const [filter, setFilter] = useState<StatusFilter>('all')
-    const [matches, setMatches] = useState<Match[]>([])
+    const [matches, setMatches] = useState<MatchDetails[]>([])
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState(false)
     const [stale, setStale] = useState(false)
@@ -82,7 +82,11 @@ export function MatchesPage() {
 
             {ready && matches.length === 0 && <p className="message">No matches found.</p>}
 
-            {ready && matches.map((match) => <ScoreCard key={match.match_id} match={match} />)}
+            {ready && matches.length > 0 && (
+                <div className="match-grid">
+                    {matches.map((match) => <ScoreCard key={match.match_id} match={match} />)}
+                </div>
+            )}
         </main>
     )
 }
