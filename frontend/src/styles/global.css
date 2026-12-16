@@ -250,3 +250,44 @@ body { margin: 0; background: var(--chalk); color: var(--ink); }
 .notice {
     color: var(--break);
 }
+
+.match-hero {
+  margin-bottom: 16px;
+  padding: clamp(16px, 4vw, 24px);
+  border-radius: 12px;
+  background: var(--pitch);
+  color: #fff;
+}
+
+.match-hero .status,
+.match-hero-kickoff {
+  color: var(--accent);
+  font-size: 0.9rem;
+}
+
+.match-hero-title {
+  margin: 8px 0 16px;
+  font: 700 clamp(1.8rem, 5vw, 2.6rem) / 1.1 'Barlow Condensed', sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.match-hero-title span {
+  color: var(--accent);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-hero-link {
+  display: inline-block;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--pitch);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.match-hero-link:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}

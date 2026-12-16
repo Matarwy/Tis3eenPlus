@@ -3,6 +3,7 @@ import { FilterTabs } from '../components/FilterTabs'
 import { ScoreCard } from '../components/ScoreCard'
 import { fetchMatches, type StatusFilter } from '../services/api'
 import type { Match } from '../services/types'
+import { MatchHero } from '../components/MatchHero'
 
 const REFRESH_MS = 3000
 
@@ -63,6 +64,7 @@ export function MatchesPage() {
 
     return (
         <main className="page">
+            <MatchHero />
             <FilterTabs value={filter} onChange={setFilter} />
 
             {loading && <p className="message">Loading matches...</p>}
