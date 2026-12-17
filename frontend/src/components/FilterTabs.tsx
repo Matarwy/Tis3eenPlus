@@ -3,6 +3,7 @@ import type { StatusFilter } from '../services/api'
 const tabs: { value: StatusFilter; label: string }[] = [
     { value: 'all', label: 'All' },
     { value: 'live', label: 'Live' },
+    { value: 'upcoming', label: 'Upcoming' },
     { value: 'scheduled', label: 'Scheduled' },
     { value: 'finished', label: 'Finished' },
 ]

@@ -1,6 +1,6 @@
 import type { MatchDetails } from './types'
 
-export type StatusFilter = 'all' | 'live' | 'scheduled' | 'finished'
+export type StatusFilter = 'all' | 'live' | 'upcoming' | 'scheduled' | 'finished'
 
 interface MatchesResponse {
     matches: MatchDetails[]
@@ -28,22 +28,6 @@ export async function fetchFeaturedMatch(signal: AbortSignal): Promise<MatchDeta
     const [ongoing] = await fetchMatches('live', signal, 1)
     if (ongoing) return ongoing
 
-    const pageSize = 100
-    const now = Date.now()
-    let nextMatch: MatchDetails | null = null
-    let nextStart = Infinity
-
-    for (let offset = 0; ; offset += pageSize) {
-        const page = await fetchMatches('scheduled', signal, pageSize, offset)
-
-        for (const match of page) {
-            const start = Date.parse(match.start_time)
-            if (start >= now && start < nextStart) {
-                nextMatch = match
-                nextStart = start
-            }
-        }
-
-        if (page.length < pageSize) return nextMatch
-    }
+    const [nextMatch] = await fetchMatches('upcoming', signal, 1)
+    return nextMatch ?? null
 }

@@ -159,6 +159,8 @@ curl -X POST http://localhost:8000/api/v1/matches -H 'Content-Type: application/
 }
 ```
 
+Optional Tis3een+ extension: `status=upcoming` returns scheduled matches whose start time is at or after the server's current time. It sorts by `start_time` and then `match_id` before applying `limit` and `offset`.
+
 ## 3. Get match
 
 `GET /api/v1/matches/{match_id}` -> **200** MatchView, or **404**.

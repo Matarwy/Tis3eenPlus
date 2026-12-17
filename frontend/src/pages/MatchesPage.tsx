@@ -7,6 +7,38 @@ import { MatchHero } from '../components/MatchHero'
 
 const REFRESH_MS = 3000
 
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' })
+
+function UpcomingMatches({ matches }: { matches: MatchDetails[] }) {
+    const today = new Date()
+    const tomorrow = new Date(today)
+    tomorrow.setDate(tomorrow.getDate() + 1)
+
+    const groups = new Map<string, { title: string; matches: MatchDetails[] }>()
+    for (const match of matches) {
+        const kickoff = new Date(match.start_time)
+        const day = kickoff.toDateString()
+        const group = groups.get(day)
+        if (group) {
+            group.matches.push(match)
+        } else {
+            const title = day === today.toDateString() ? 'Today'
+                : day === tomorrow.toDateString() ? 'Tomorrow'
+                : dateFormat.format(kickoff)
+            groups.set(day, { title, matches: [match] })
+        }
+    }
+
+    return Array.from(groups, ([day, group]) => (
+        <section key={day}>
+            <h2 className="section-title">{group.title}</h2>
+            <div className="match-grid">
+                {group.matches.map((match) => <ScoreCard key={match.match_id} match={match} />)}
+            </div>
+        </section>
+    ))
+}
+
 export function MatchesPage() {
     const [filter, setFilter] = useState<StatusFilter>('all')
     const [matches, setMatches] = useState<MatchDetails[]>([])
@@ -82,11 +114,13 @@ export function MatchesPage() {
 
             {ready && matches.length === 0 && <p className="message">No matches found.</p>}
 
-            {ready && matches.length > 0 && (
+            {ready && matches.length > 0 && (filter === 'upcoming' ? (
+                <UpcomingMatches matches={matches} />
+            ) : (
                 <div className="match-grid">
                     {matches.map((match) => <ScoreCard key={match.match_id} match={match} />)}
                 </div>
-            )}
+            ))}
         </main>
     )
 }

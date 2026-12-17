@@ -116,13 +116,33 @@ func (r *MatchRepository) ListMatches(
 	status models.MatchStatus,
 	limit, offset int,
 ) ([]models.MatchView, int, error) {
+	return r.listMatches(ctx, status, limit, offset, nil)
+}
+
+// ListUpcomingMatches returns scheduled matches starting at or after from.
+func (r *MatchRepository) ListUpcomingMatches(
+	ctx context.Context,
+	from time.Time,
+	limit, offset int,
+) ([]models.MatchView, int, error) {
+	return r.listMatches(ctx, models.StatusScheduled, limit, offset, &from)
+}
+
+func (r *MatchRepository) listMatches(
+	ctx context.Context,
+	status models.MatchStatus,
+	limit, offset int,
+	from *time.Time,
+) ([]models.MatchView, int, error) {
 	var total int
 
 	err := r.pool.QueryRow(
 		ctx,
 		`SELECT COUNT(*) FROM matches
-		 WHERE ($1 = '' OR status = $1)`,
+		 WHERE ($1 = '' OR status = $1)
+		   AND ($2::timestamptz IS NULL OR start_time >= $2)`,
 		string(status),
+		from,
 	).Scan(&total)
 	if err != nil {
 		return nil, 0, fmt.Errorf("count matches: %w", err)
@@ -135,9 +155,11 @@ func (r *MatchRepository) ListMatches(
 		        red_home, red_away, updated_at
 		 FROM matches
 		 WHERE ($1 = '' OR status = $1)
+		   AND ($2::timestamptz IS NULL OR start_time >= $2)
 		 ORDER BY start_time ASC, match_id ASC
-		 LIMIT $2 OFFSET $3`,
+		 LIMIT $3 OFFSET $4`,
 		string(status),
+		from,
 		limit,
 		offset,
 	)

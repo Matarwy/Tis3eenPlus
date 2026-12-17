@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/postgres"
@@ -27,6 +28,13 @@ func (f *fakeMatchStore) ListMatches(_ context.Context, status models.MatchStatu
 	return []models.MatchView{}, 0, nil
 }
 
+func (f *fakeMatchStore) ListUpcomingMatches(_ context.Context, _ time.Time, limit, offset int) ([]models.MatchView, int, error) {
+	if limit != 1 || offset != 1 {
+		return nil, 0, postgres.ErrMatchNotFound
+	}
+	return []models.MatchView{{ScoreView: models.ScoreView{MatchID: 2002}}}, 3, nil
+}
+
 func TestMatchRoutes(t *testing.T) {
 	tests := []struct {
 		url  string
@@ -34,6 +42,7 @@ func TestMatchRoutes(t *testing.T) {
 		body string
 	}{
 		{"/api/v1/matches", http.StatusOK, `"matches":[]`},
+		{"/api/v1/matches?status=upcoming&limit=1&offset=1", http.StatusOK, `"match_id":2002`},
 		{"/api/v1/matches?status=wrong", http.StatusBadRequest, "VALIDATION_ERROR"},
 		{"/api/v1/matches?limit=501", http.StatusBadRequest, "VALIDATION_ERROR"},
 		{"/api/v1/matches?offset=-1", http.StatusBadRequest, "VALIDATION_ERROR"},
