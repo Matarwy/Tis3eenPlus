@@ -9,8 +9,8 @@ const REFRESH_MS = 3000
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' })
 
-function UpcomingMatches({ matches }: { matches: MatchDetails[] }) {
-    const today = new Date()
+function UpcomingMatches({ matches, now }: { matches: MatchDetails[]; now: number }) {
+    const today = new Date(now)
     const tomorrow = new Date(today)
     tomorrow.setDate(tomorrow.getDate() + 1)
 
@@ -32,11 +32,40 @@ function UpcomingMatches({ matches }: { matches: MatchDetails[] }) {
     return Array.from(groups, ([day, group]) => (
         <section key={day}>
             <h2 className="section-title">{group.title}</h2>
-            <div className="match-grid">
-                {group.matches.map((match) => <ScoreCard key={match.match_id} match={match} />)}
-            </div>
+            <MatchGrid matches={group.matches} />
         </section>
     ))
+}
+
+function MatchGrid({ matches }: { matches: MatchDetails[] }) {
+    return (
+        <div className="match-grid">
+            {matches.map((match) => <ScoreCard key={match.match_id} match={match} />)}
+        </div>
+    )
+}
+
+function AllMatches({ matches, now }: { matches: MatchDetails[]; now: number }) {
+    const current: MatchDetails[] = []
+    const awaiting: MatchDetails[] = []
+
+    for (const match of matches) {
+        const overdue = match.status === 'SCHEDULED' && Date.parse(match.start_time) <= now
+        if (overdue) awaiting.push(match)
+        else current.push(match)
+    }
+
+    return (
+        <>
+            {current.length > 0 && <MatchGrid matches={current} />}
+            {awaiting.length > 0 && (
+                <section aria-labelledby="awaiting-kickoff-title">
+                    <h2 className="section-title" id="awaiting-kickoff-title">Awaiting kick-off</h2>
+                    <MatchGrid matches={awaiting} />
+                </section>
+            )}
+        </>
+    )
 }
 
 export function MatchesPage() {
@@ -46,6 +75,7 @@ export function MatchesPage() {
     const [error, setError] = useState(false)
     const [stale, setStale] = useState(false)
     const [attempt, setAttempt] = useState(0)
+    const [now, setNow] = useState(Date.now)
 
     useEffect(() => {
         const controller = new AbortController()
@@ -81,6 +111,7 @@ export function MatchesPage() {
                 // A refresh failed: keep the list on screen and try again
                 setStale(true)
             }
+            setNow(Date.now())
             schedule()
         }
 
@@ -114,13 +145,11 @@ export function MatchesPage() {
 
             {ready && matches.length === 0 && <p className="message">No matches found.</p>}
 
-            {ready && matches.length > 0 && (filter === 'upcoming' ? (
-                <UpcomingMatches matches={matches} />
-            ) : (
-                <div className="match-grid">
-                    {matches.map((match) => <ScoreCard key={match.match_id} match={match} />)}
-                </div>
-            ))}
+            {ready && matches.length > 0 && (
+                filter === 'upcoming' ? <UpcomingMatches matches={matches} now={now} />
+                    : filter === 'all' ? <AllMatches matches={matches} now={now} />
+                    : <MatchGrid matches={matches} />
+            )}
         </main>
     )
 }

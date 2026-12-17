@@ -95,6 +95,18 @@ body { margin: 0; background: var(--chalk); color: var(--ink); }
 .status { font-size: 0.85rem; color: var(--muted); }
 .status-live { color: var(--live); font-weight: 600; }
 .status-half_time { color: var(--break); font-weight: 600; }
+.status-kickoff-pending { color: var(--break); font-weight: 600; }
+
+.kickoff-countdown {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #dff5eb;
+  color: #145942;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
 
 .status-live::before {
     content: '● ';
@@ -273,7 +285,8 @@ body { margin: 0; background: var(--chalk); color: var(--ink); }
   color: #b8ffe0;
 }
 
-.details-match-state .status-half_time {
+.details-match-state .status-half_time,
+.details-match-state .status-kickoff-pending {
   color: #ffdda1;
 }
 

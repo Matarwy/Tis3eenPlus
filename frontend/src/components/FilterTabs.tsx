@@ -4,7 +4,6 @@ const tabs: { value: StatusFilter; label: string }[] = [
     { value: 'all', label: 'All' },
     { value: 'live', label: 'Live' },
     { value: 'upcoming', label: 'Upcoming' },
-    { value: 'scheduled', label: 'Scheduled' },
     { value: 'finished', label: 'Finished' },
 ]
 
@@ -15,7 +14,7 @@ interface Props {
 
 export function FilterTabs({ value, onChange }: Props) {
     return (
-        <div className="filters" role="group" aria-label="Filter matches by status">
+        <div className="filters" role="group" aria-label="Filter matches">
             {tabs.map((tab) => (
                 <button
                     key={tab.value}
