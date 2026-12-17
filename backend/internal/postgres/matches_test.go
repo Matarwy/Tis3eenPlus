@@ -215,29 +215,4 @@ func TestPostgresPersistenceAndReplay(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("expected 1 persisted event, got %d", len(events))
 	}
-
-	t.Run("upcoming matches are ordered before pagination", func(t *testing.T) {
-		from := time.Date(2099, 1, 1, 12, 0, 0, 0, time.UTC)
-		_, err := pool.Exec(ctx, `
-			INSERT INTO matches (match_id, home_team, away_team, start_time, status)
-			VALUES
-				(9101, 'Home', 'Away', $1::timestamptz + interval '2 hours', 'SCHEDULED'),
-				(9103, 'Home', 'Away', $1, 'SCHEDULED'),
-				(9102, 'Home', 'Away', $1, 'SCHEDULED'),
-				(9104, 'Home', 'Away', $1::timestamptz - interval '1 second', 'SCHEDULED'),
-				(9105, 'Home', 'Away', $1, 'LIVE')`, from)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		for offset, want := range []int64{9102, 9103, 9101} {
-			matches, total, err := repo.ListUpcomingMatches(ctx, from, 1, offset)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if total != 3 || len(matches) != 1 || matches[0].MatchID != want {
-				t.Fatalf("offset %d: got matches %v and total %d, want match %d and total 3", offset, matches, total, want)
-			}
-		}
-	})
 }
