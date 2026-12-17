@@ -15,7 +15,7 @@ export function MatchHeader({ match }: { match: MatchDetails }) {
   return (
     <section className="details-header" aria-labelledby="match-title">
       <div className="details-match-state">
-        <StatusBadge status={match.status} minute={match.minute} />
+        <StatusBadge status={match.status} minute={match.minute} startTime={match.start_time} />
         {showElapsedMinute && <span className="details-minute">{match.minute}′</span>}
       </div>
       <h1 className="details-matchup" id="match-title">
