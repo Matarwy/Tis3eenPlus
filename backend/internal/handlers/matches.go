@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"time"
 
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/models"
 	"github.com/Matarwy/Tis3eenPlus/backend/internal/postgres"
@@ -18,7 +17,6 @@ import (
 type matchQuerier interface {
 	GetMatch(context.Context, int64) (models.MatchView, error)
 	ListMatches(context.Context, models.MatchStatus, int, int) ([]models.MatchView, int, error)
-	ListUpcomingMatches(context.Context, time.Time, int, int) ([]models.MatchView, int, error)
 }
 
 // RegisterMatchRoutes adds the match list and match details endpoints.
@@ -33,9 +31,8 @@ func listMatches(repo matchQuerier) http.HandlerFunc {
 
 		// An empty status means all matches.
 		statuses := []models.MatchStatus{""}
-		filter := query.Get("status")
-		switch filter {
-		case "", "all", "upcoming":
+		switch query.Get("status") {
+		case "", "all":
 		case "live":
 			statuses = []models.MatchStatus{models.StatusLive, models.StatusHalfTime}
 		case "scheduled":
@@ -59,16 +56,6 @@ func listMatches(repo matchQuerier) http.HandlerFunc {
 			return
 		}
 
-		if filter == "upcoming" {
-			matches, total, err := repo.ListUpcomingMatches(r.Context(), time.Now().UTC(), limit, offset)
-			if err != nil {
-				writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "database unavailable")
-				return
-			}
-			writeMatchList(w, matches, total, limit, offset)
-			return
-		}
-
 		matches := []models.MatchView{}
 		for _, status := range statuses {
 			found, _, err := repo.ListMatches(r.Context(), status, math.MaxInt32, 0)
@@ -87,18 +74,14 @@ func listMatches(repo matchQuerier) http.HandlerFunc {
 		start := min(offset, total)
 		end := min(start+limit, total)
 
-		writeMatchList(w, matches[start:end], total, limit, offset)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(models.ListMatchesResponse{
+			Total:   total,
+			Limit:   limit,
+			Offset:  offset,
+			Matches: matches[start:end],
+		})
 	}
-}
-
-func writeMatchList(w http.ResponseWriter, matches []models.MatchView, total, limit, offset int) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(models.ListMatchesResponse{
-		Total:   total,
-		Limit:   limit,
-		Offset:  offset,
-		Matches: matches,
-	})
 }
 
 func getMatch(repo matchQuerier) http.HandlerFunc {

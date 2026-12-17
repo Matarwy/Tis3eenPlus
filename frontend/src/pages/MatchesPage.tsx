@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { FilterTabs } from '../components/FilterTabs'
 import { ScoreCard } from '../components/ScoreCard'
-import { fetchMatches, type StatusFilter } from '../services/api'
+import { compareKickoff, fetchMatches, type StatusFilter } from '../services/api'
 import type { MatchDetails } from '../services/types'
 import { MatchHero } from '../components/MatchHero'
 
@@ -46,26 +46,31 @@ function MatchGrid({ matches }: { matches: MatchDetails[] }) {
 }
 
 function AllMatches({ matches, now }: { matches: MatchDetails[]; now: number }) {
-    const current: MatchDetails[] = []
+    const live: MatchDetails[] = []
+    const upcoming: MatchDetails[] = []
     const awaiting: MatchDetails[] = []
+    const finished: MatchDetails[] = []
 
     for (const match of matches) {
-        const overdue = match.status === 'SCHEDULED' && Date.parse(match.start_time) <= now
-        if (overdue) awaiting.push(match)
-        else current.push(match)
+        if (match.status === 'LIVE' || match.status === 'HALF_TIME') live.push(match)
+        else if (match.status === 'FINISHED') finished.push(match)
+        else if (Date.parse(match.start_time) <= now) awaiting.push(match)
+        else upcoming.push(match)
     }
 
-    return (
-        <>
-            {current.length > 0 && <MatchGrid matches={current} />}
-            {awaiting.length > 0 && (
-                <section aria-labelledby="awaiting-kickoff-title">
-                    <h2 className="section-title" id="awaiting-kickoff-title">Awaiting kick-off</h2>
-                    <MatchGrid matches={awaiting} />
-                </section>
-            )}
-        </>
-    )
+    const groups = [
+        { id: 'live', title: 'Live', matches: live.sort((a, b) => compareKickoff(a, b)) },
+        { id: 'upcoming', title: 'Upcoming', matches: upcoming.sort((a, b) => compareKickoff(a, b)) },
+        { id: 'awaiting', title: 'Awaiting kick-off', matches: awaiting.sort((a, b) => compareKickoff(a, b, -1)) },
+        { id: 'finished', title: 'Finished', matches: finished.sort((a, b) => compareKickoff(a, b, -1)) },
+    ]
+
+    return groups.filter((group) => group.matches.length > 0).map((group) => (
+        <section key={group.id} aria-labelledby={`all-${group.id}`}>
+            <h2 className="section-title" id={`all-${group.id}`}>{group.title}</h2>
+            <MatchGrid matches={group.matches} />
+        </section>
+    ))
 }
 
 export function MatchesPage() {
