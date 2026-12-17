@@ -228,3 +228,68 @@ was `2-0` at minute `100` in all three runs.
 3. Read the updated score with `GET /api/v1/matches/{match_id}/score` and show it in the frontend.
 
 The course's [Live Score API Reference](API_REFERENCE.md) defines the nine endpoints and their request and response formats. Keep those formats compatible with the course simulator and watcher.
+
+## Run the full stack with Docker Compose
+
+This builds and starts everything: Kafka, Redis, PostgreSQL, the API, the consumer and the frontend.
+
+### Requirements
+
+- Docker Desktop (Compose v2) running
+- Ports `8000`, `8080`, `5432`, `6379` and `9092` free on `127.0.0.1`. Stop any API, consumer or `npm run dev` you started by hand.
+
+### Build and start
+
+From the repository root:
+
+```bash
+docker compose up --build -d --wait
+docker compose ps
+```
+
+The first build downloads images and Go and npm dependencies and can take several minutes. All services should be `healthy`; `kafka-init` exits with code 0 after creating the `match_updates` topic.
+
+| Service | Address |
+|---------|---------|
+| Frontend | http://localhost:8080 |
+| API | http://localhost:8000/api/v1 |
+| PostgreSQL | localhost:5432 (user, password and database: `tis3een`) |
+| Redis | localhost:6379 |
+| Kafka | localhost:9092 |
+
+The API and consumer read `HTTP_ADDR`, `KAFKA_BROKER`, `REDIS_ADDR` and `POSTGRES_DSN`. Compose sets them to the service names (`kafka:19092`, `redis:6379`, `postgres:5432`). The frontend container (nginx) serves the app and forwards `/api/` to the `api` service.
+
+### Database migrations
+
+The files in `database/migrations/` are applied automatically, in order, the first time PostgreSQL starts with an empty volume. They are not re-applied to an existing volume. After pulling a new migration, run `docker compose down -v` (this deletes all data) and start again.
+
+### Test the full flow
+
+```bash
+curl -X POST http://localhost:8000/api/v1/matches -H 'Content-Type: application/json' \
+  -d '{"match_id":2001,"home_team":"Egypt","away_team":"Morocco","start_time":"2026-12-17T20:00:00"}'
+curl -X POST http://localhost:8000/api/v1/events -H 'Content-Type: application/json' \
+  -d '{"event_id":"d-2001-1","match_id":2001,"seq":1,"type":"KICKOFF","minute":0,"score":"0-0"}'
+curl -X POST http://localhost:8000/api/v1/events -H 'Content-Type: application/json' \
+  -d '{"event_id":"d-2001-2","match_id":2001,"seq":2,"type":"GOAL","minute":10,"team":"home","player":"M. Salah","score":"1-0"}'
+```
+
+On Windows CMD use `curl.exe` and write the inner quotes as `\"`.
+
+Open http://localhost:8080: the match is listed as live with score 1-0, and http://localhost:8080/matches/2001 shows the score, cards and the timeline.
+
+### Logs and shutdown
+
+```bash
+docker compose logs -f api consumer
+docker compose down        # stop, keep data
+docker compose down -v     # stop and delete all data
+```
+
+### Verification
+
+Checked on 2026-12-17 from a clean start (`docker compose down -v`, then `docker compose up --build -d --wait`): all services healthy, migrations applied automatically, a match was created, events were accepted by the API, applied by the consumer, and shown in the frontend.
+
+### Course simulator and watch tool
+
+`scripts/simulator.py` and `scripts/watch.py` are not in the repository yet. Once they are released, run them against `http://localhost:8000/api/v1` and add the commands and results here.

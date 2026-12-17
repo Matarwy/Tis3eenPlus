@@ -1,8 +1,5 @@
-.env
-.env.*
 !.env.example
 /frontend/init
-/.vscode/inq
 
 node_modules/
 dist/
@@ -24,7 +21,6 @@ config.bat
 *~
 
 # IDE
-.vscode/
 *.suo
 *.user
 *.iml
