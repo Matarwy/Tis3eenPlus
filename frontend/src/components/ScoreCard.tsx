@@ -17,7 +17,7 @@ export function ScoreCard({ match }: { match: MatchDetails }) {
     return (
         <a className="card match-card" href={`/matches/${match.match_id}`}>
             <div className="match-card-meta">
-                <StatusBadge status={match.status} minute={match.minute} />
+                <StatusBadge status={match.status} minute={match.minute} startTime={match.start_time} />
                 {!Number.isNaN(kickoff.getTime()) && (
                     <time className="match-card-kickoff" dateTime={match.start_time}>
                         {kickoffFormat.format(kickoff)}
